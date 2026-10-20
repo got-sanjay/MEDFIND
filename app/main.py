@@ -7,6 +7,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from app.controllers.auth_controller import router as auth_router
 from app.controllers.medicine_controller import router as medicine_router
 from app.controllers.order_controller import router as order_router
+from app.controllers.prescription_controller import router as prescription_router
 from app.core.config import settings
 from app.database import engine
 
@@ -40,6 +41,7 @@ app.add_middleware(
 app.include_router(auth_router, prefix=settings.API_V1_STR)
 app.include_router(medicine_router, prefix=settings.API_V1_STR)
 app.include_router(order_router, prefix=settings.API_V1_STR)
+app.include_router(prescription_router, prefix=settings.API_V1_STR)
 
 
 @app.get("/health", tags=["Health"])

@@ -1,16 +1,15 @@
 from fastapi import APIRouter, Depends, Query, status
-from sqlalchemy import func, or_, select
-from sqlalchemy.orm import Session, selectinload
+from sqlalchemy import or_, select
+from sqlalchemy.orm import Session
 
 from app.database import get_db
-from app.models.medicine import Medicine, PharmacyInventory
-from app.models.medicine import Pharmacy
+from app.models.medicine import Medicine, Pharmacy, PharmacyInventory
 from app.schemas.medicine_schema import (
     MedicineSearchPaginationResponse,
-    MedicineSearchResponse,
+    MedicineSearchResultItem,
     PharmacyInventoryResponse,
 )
-from app.services.geo_service import filter_and_sort_by_proximity
+from app.services.geo_service import calculate_haversine_distance
 
 router = APIRouter(prefix="/medicines", tags=["Medicines"])
 
@@ -24,7 +23,7 @@ router = APIRouter(prefix="/medicines", tags=["Medicines"])
 def get_medicines_nearby(
     query: str | None = Query(
         default=None,
-        description="Search medicine by brand name, generic name, or category",
+        description="Search medicine by brand name or generic name",
     ),
     latitude: float = Query(
         ...,
@@ -48,87 +47,83 @@ def get_medicines_nearby(
     limit: int = Query(default=20, ge=1, le=100, description="Items per page"),
     db: Session = Depends(get_db),
 ) -> MedicineSearchPaginationResponse:
-    # 1. Base query for Medicines with optional search filter
-    base_filter = []
-    if query:
+    # 1. Join PharmacyInventory, Pharmacy, and Medicine
+    stmt = (
+        select(
+            Medicine,
+            PharmacyInventory,
+            Pharmacy,
+        )
+        .join(PharmacyInventory, Medicine.medicine_id == PharmacyInventory.medicine_id)
+        .join(Pharmacy, PharmacyInventory.pharmacy_id == Pharmacy.pharmacy_id)
+        .where(
+            Pharmacy.is_active == 1,
+            PharmacyInventory.stock_quantity > 0,
+        )
+    )
+
+    # 2. Filter by brand_name or generic_name
+    if query and query.strip():
         search_pattern = f"%{query.strip()}%"
-        base_filter.append(
+        stmt = stmt.where(
             or_(
                 Medicine.brand_name.ilike(search_pattern),
                 Medicine.generic_name.ilike(search_pattern),
-                Medicine.category.ilike(search_pattern),
             )
         )
 
-    # Count total matching medicines
-    count_stmt = select(func.count(Medicine.medicine_id))
-    if base_filter:
-        count_stmt = count_stmt.where(*base_filter)
-    total_medicines = db.execute(count_stmt).scalar_one()
+    rows = db.execute(stmt).all()
 
-    # Fetch medicines with eagerly loaded inventory & active pharmacies
-    offset = (page - 1) * limit
-    stmt = (
-        select(Medicine)
-        .options(
-            selectinload(Medicine.inventory_items)
-            .selectinload(PharmacyInventory.pharmacy)
-        )
-        .order_by(Medicine.brand_name.asc())
-        .offset(offset)
-        .limit(limit)
-    )
-    if base_filter:
-        stmt = stmt.where(*base_filter)
-
-    medicines = db.execute(stmt).scalars().all()
-
-    # 2. Process each medicine and locate nearby stocked pharmacies
-    results: list[MedicineSearchResponse] = []
-
-    for med in medicines:
-        raw_inventory_list: list[dict] = []
-        for inv in med.inventory_items:
-            pharmacy: Pharmacy = inv.pharmacy
-            if pharmacy and pharmacy.is_active == 1 and inv.stock_quantity > 0:
-                raw_inventory_list.append(
-                    {
-                        "pharmacy_id": pharmacy.pharmacy_id,
-                        "pharmacy_name": pharmacy.pharmacy_name,
-                        "license_number": pharmacy.license_number,
-                        "address": pharmacy.address,
-                        "latitude": float(pharmacy.latitude),
-                        "longitude": float(pharmacy.longitude),
-                        "inventory_id": inv.inventory_id,
-                        "stock_quantity": inv.stock_quantity,
-                        "batch_number": inv.batch_number,
-                        "unit_price": inv.unit_price,
-                    }
-                )
-
-        nearby_pharmacies = filter_and_sort_by_proximity(
-            records=raw_inventory_list,
-            user_lat=latitude,
-            user_lon=longitude,
-            max_radius_km=radius_km,
+    # 3. Calculate Haversine distance, filter within radius_km, and sort ascending by distance
+    enriched_items: list[dict] = []
+    for med, inv, pharm in rows:
+        pharm_lat = float(pharm.latitude)
+        pharm_lon = float(pharm.longitude)
+        dist = calculate_haversine_distance(
+            lat1=latitude,
+            lon1=longitude,
+            lat2=pharm_lat,
+            lon2=pharm_lon,
         )
 
-        results.append(
-            MedicineSearchResponse(
+        if dist <= radius_km:
+            pharmacy_dto = PharmacyInventoryResponse(
+                pharmacy_id=pharm.pharmacy_id,
+                pharmacy_name=pharm.pharmacy_name,
+                license_number=pharm.license_number,
+                address=pharm.address,
+                latitude=pharm_lat,
+                longitude=pharm_lon,
+                distance_km=dist,
+                inventory_id=inv.inventory_id,
+                stock_quantity=inv.stock_quantity,
+                batch_number=inv.batch_number,
+                unit_price=inv.unit_price,
+            )
+
+            result_item = MedicineSearchResultItem(
                 medicine_id=med.medicine_id,
                 brand_name=med.brand_name,
                 generic_name=med.generic_name,
                 category=med.category,
                 is_scheduled_drug=bool(med.is_scheduled_drug),
-                available_pharmacies=[
-                    PharmacyInventoryResponse(**p) for p in nearby_pharmacies
-                ],
+                pharmacy=pharmacy_dto,
             )
-        )
+
+            enriched_items.append({"distance": dist, "item": result_item})
+
+    # Sort ascending by proximity distance
+    enriched_items.sort(key=lambda x: x["distance"])
+
+    # 4. Paginate
+    total_matches = len(enriched_items)
+    start_idx = (page - 1) * limit
+    end_idx = start_idx + limit
+    paginated_items = [entry["item"] for entry in enriched_items[start_idx:end_idx]]
 
     return MedicineSearchPaginationResponse(
-        total_medicines=total_medicines,
+        total_matches=total_matches,
         page=page,
         limit=limit,
-        results=results,
+        results=paginated_items,
     )
