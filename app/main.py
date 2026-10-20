@@ -1,15 +1,18 @@
 from contextlib import asynccontextmanager
 from typing import AsyncGenerator
 
-from fastapi import FastAPI
+from fastapi import Depends, FastAPI, HTTPException, status
 from fastapi.middleware.cors import CORSMiddleware
+from sqlalchemy import text
+from sqlalchemy.orm import Session
 
 from app.controllers.auth_controller import router as auth_router
 from app.controllers.medicine_controller import router as medicine_router
 from app.controllers.order_controller import router as order_router
+from app.controllers.pharmacy_controller import router as pharmacy_router
 from app.controllers.prescription_controller import router as prescription_router
 from app.core.config import settings
-from app.database import engine
+from app.database import engine, get_db
 
 
 @asynccontextmanager
@@ -22,6 +25,10 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None, None]:
 app = FastAPI(
     title=settings.PROJECT_NAME,
     version="1.0.0",
+    description=(
+        "Production REST API for Smart Medical Prescription Verification "
+        "and Proximity-Based Nearby Pharmacy Locator System powered by Oracle SQL*Plus."
+    ),
     docs_url=f"{settings.API_V1_STR}/docs",
     redoc_url=f"{settings.API_V1_STR}/redoc",
     openapi_url=f"{settings.API_V1_STR}/openapi.json",
@@ -40,10 +47,29 @@ app.add_middleware(
 # Mount Resource-Oriented Controllers under /api/v1/
 app.include_router(auth_router, prefix=settings.API_V1_STR)
 app.include_router(medicine_router, prefix=settings.API_V1_STR)
-app.include_router(order_router, prefix=settings.API_V1_STR)
 app.include_router(prescription_router, prefix=settings.API_V1_STR)
+app.include_router(pharmacy_router, prefix=settings.API_V1_STR)
+app.include_router(order_router, prefix=settings.API_V1_STR)
 
 
-@app.get("/health", tags=["Health"])
-def health_check() -> dict[str, str]:
-    return {"status": "ok", "project": settings.PROJECT_NAME}
+@app.get("/health", tags=["Health"], summary="Health check endpoint with live database connectivity test")
+def health_check(db: Session = Depends(get_db)) -> dict[str, str]:
+    """
+    Verifies that the application server and underlying Oracle database connection pool
+    are live and executing queries cleanly.
+    """
+    try:
+        # Standard Oracle dual table connectivity ping
+        db.execute(text("SELECT 1 FROM DUAL"))
+        db_status = "healthy"
+    except Exception as exc:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail=f"Database connectivity check failed: {str(exc)}",
+        )
+
+    return {
+        "status": "ok",
+        "database": db_status,
+        "project": settings.PROJECT_NAME,
+    }

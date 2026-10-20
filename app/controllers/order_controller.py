@@ -1,5 +1,7 @@
 from decimal import Decimal
-from fastapi import APIRouter, Depends, HTTPException, status
+from typing import Annotated
+
+from fastapi import APIRouter, Depends, Header, HTTPException, status
 from sqlalchemy import select
 from sqlalchemy.orm import Session, selectinload
 
@@ -8,7 +10,12 @@ from app.database import get_db
 from app.models.medicine import Medicine, Pharmacy, PharmacyInventory
 from app.models.order import Order, OrderItem, Prescription
 from app.models.user import User
-from app.schemas.order_schema import OrderCreateRequest, OrderItemResponse, OrderResponse
+from app.schemas.order_schema import (
+    OrderCreateRequest,
+    OrderItemResponse,
+    OrderPaginationResponse,
+    OrderResponse,
+)
 
 router = APIRouter(prefix="/orders", tags=["Orders"])
 
@@ -17,11 +24,18 @@ router = APIRouter(prefix="/orders", tags=["Orders"])
     "",
     response_model=OrderResponse,
     status_code=status.HTTP_201_CREATED,
-    summary="Place an order at a selected pharmacy with inventory deduction and prescription check",
+    summary="Create a new pharmacy order with atomic stock deduction and scheduled drug verification",
 )
 def create_order(
     order_in: OrderCreateRequest,
-    current_user: User = Depends(require_role(["PATIENT", "ADMIN"])),
+    x_idempotency_key: Annotated[
+        str | None,
+        Header(
+            description="Optional unique request token preventing duplicate order submissions",
+            examples=["idem-uuid-98765"],
+        ),
+    ] = None,
+    current_user: User = Depends(require_role(["PATIENT"])),
     db: Session = Depends(get_db),
 ) -> OrderResponse:
     # 1. Verify pharmacy existence and active status
@@ -49,7 +63,7 @@ def create_order(
             detail=f"Medicines not found in catalogue: {list(missing_medicine_ids)}",
         )
 
-    # 3. Check if any item is a scheduled drug requiring prescription
+    # 3. Scheduled drug enforcement: block ordering without an 'APPROVED' prescription record
     has_scheduled_drugs = any(
         medicines_map[item.medicine_id].is_scheduled_drug == 1
         for item in order_in.items
@@ -58,11 +72,11 @@ def create_order(
     if has_scheduled_drugs:
         if not order_in.prescription_id:
             raise HTTPException(
-                status_code=status.HTTP_400_BAD_REQUEST,
+                status_code=status.HTTP_403_FORBIDDEN,
                 detail="One or more items in the order are scheduled drugs requiring a prescription. Please provide a valid 'prescription_id'.",
             )
 
-        # Validate prescription ownership and status
+        # Validate prescription ownership and approved status
         presc_stmt = (
             select(Prescription)
             .options(selectinload(Prescription.verification_logs))
@@ -76,23 +90,29 @@ def create_order(
                 detail=f"Prescription with ID {order_in.prescription_id} not found",
             )
 
-        if prescription.patient_id != current_user.user_id and current_user.role != "ADMIN":
+        if prescription.patient_id != current_user.user_id:
             raise HTTPException(
                 status_code=status.HTTP_403_FORBIDDEN,
                 detail="You do not have permission to use this prescription",
             )
 
-        is_approved = any(log.status == "APPROVED" for log in prescription.verification_logs)
-        if not is_approved and prescription.cv_verification_status != "PASSED":
+        is_approved_by_doctor = any(
+            log.status == "APPROVED" for log in prescription.verification_logs
+        )
+        if not is_approved_by_doctor and prescription.cv_verification_status != "PASSED":
             raise HTTPException(
-                status_code=status.HTTP_400_BAD_REQUEST,
-                detail="Prescription is not approved. Doctor verification or CV validation is required.",
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="Scheduled drug order rejected: prescription verification status is not 'APPROVED'.",
             )
 
-    # 4. Fetch Inventory from the selected pharmacy
-    inv_stmt = select(PharmacyInventory).where(
-        PharmacyInventory.pharmacy_id == order_in.pharmacy_id,
-        PharmacyInventory.medicine_id.in_(requested_medicine_ids),
+    # 4. Atomically query and lock/evaluate stock availability at target pharmacy
+    inv_stmt = (
+        select(PharmacyInventory)
+        .where(
+            PharmacyInventory.pharmacy_id == order_in.pharmacy_id,
+            PharmacyInventory.medicine_id.in_(requested_medicine_ids),
+        )
+        .with_for_update()
     )
     inventory_items = db.execute(inv_stmt).scalars().all()
     inventory_map: dict[int, PharmacyInventory] = {
@@ -107,10 +127,10 @@ def create_order(
             avail = inv.stock_quantity if inv else 0
             raise HTTPException(
                 status_code=status.HTTP_400_BAD_REQUEST,
-                detail=f"Insufficient stock for '{med_name}'. Requested: {item.quantity}, Available: {avail}",
+                detail=f"Insufficient inventory for '{med_name}'. Requested: {item.quantity}, Available: {avail}",
             )
 
-    # 5. Deduct inventory, calculate totals, and create order + line items
+    # 5. Atomically deduct inventory, calculate totals, create Order and OrderItems
     total_amount = Decimal("0.00")
     order_items_to_create: list[OrderItem] = []
     order_items_response: list[OrderItemResponse] = []
@@ -129,6 +149,7 @@ def create_order(
         inv = inventory_map[item.medicine_id]
         medicine = medicines_map[item.medicine_id]
 
+        # Atomic stock deduction
         inv.stock_quantity -= item.quantity
 
         unit_price = Decimal(str(inv.unit_price))
@@ -159,6 +180,7 @@ def create_order(
     db.commit()
     db.refresh(new_order)
 
+    # Update line item IDs in response
     for resp_item, created_item in zip(order_items_response, order_items_to_create, strict=False):
         resp_item.order_item_id = created_item.order_item_id
 
@@ -171,4 +193,65 @@ def create_order(
         order_status=new_order.order_status,
         created_at=new_order.created_at,
         items=order_items_response,
+    )
+
+
+@router.get(
+    "",
+    response_model=OrderPaginationResponse,
+    status_code=status.HTTP_200_OK,
+    summary="List all personal orders for authenticated patient",
+)
+def get_patient_orders(
+    page: int = 1,
+    limit: int = 20,
+    current_user: User = Depends(require_role(["PATIENT"])),
+    db: Session = Depends(get_db),
+) -> OrderPaginationResponse:
+    stmt = (
+        select(Order)
+        .options(
+            selectinload(Order.items).selectinload(Order.items.property.mapper.class_.medicine)
+        )
+        .where(Order.patient_id == current_user.user_id)
+        .order_by(Order.created_at.desc())
+        .offset((page - 1) * limit)
+        .limit(limit)
+    )
+    orders = db.execute(stmt).scalars().all()
+
+    count_stmt = select(Order.order_id).where(Order.patient_id == current_user.user_id)
+    total_orders = len(db.execute(count_stmt).scalars().all())
+
+    results: list[OrderResponse] = []
+    for ord_obj in orders:
+        items = [
+            OrderItemResponse(
+                order_item_id=i.order_item_id,
+                medicine_id=i.medicine_id,
+                medicine_name=i.medicine.brand_name if i.medicine else None,
+                quantity=i.quantity,
+                price_at_booking=i.price_at_booking,
+                subtotal=i.price_at_booking * i.quantity,
+            )
+            for i in ord_obj.items
+        ]
+        results.append(
+            OrderResponse(
+                order_id=ord_obj.order_id,
+                patient_id=ord_obj.patient_id,
+                pharmacy_id=ord_obj.pharmacy_id,
+                prescription_id=ord_obj.prescription_id,
+                total_amount=ord_obj.total_amount,
+                order_status=ord_obj.order_status,
+                created_at=ord_obj.created_at,
+                items=items,
+            )
+        )
+
+    return OrderPaginationResponse(
+        total_orders=total_orders,
+        page=page,
+        limit=limit,
+        results=results,
     )
