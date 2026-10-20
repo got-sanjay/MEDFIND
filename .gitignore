@@ -1,0 +1,4 @@
+.MEDVenv/
+*.exe
+__pycache__
+
