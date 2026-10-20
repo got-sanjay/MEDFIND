@@ -4,6 +4,7 @@ from typing import AsyncGenerator
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
+from app.controllers.auth_controller import router as auth_router
 from app.controllers.medicine_controller import router as medicine_router
 from app.controllers.order_controller import router as order_router
 from app.core.config import settings
@@ -36,6 +37,7 @@ app.add_middleware(
 )
 
 # Mount Resource-Oriented Controllers under /api/v1/
+app.include_router(auth_router, prefix=settings.API_V1_STR)
 app.include_router(medicine_router, prefix=settings.API_V1_STR)
 app.include_router(order_router, prefix=settings.API_V1_STR)
 

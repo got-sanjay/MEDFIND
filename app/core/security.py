@@ -1,9 +1,9 @@
 from datetime import datetime, timedelta, timezone
 from typing import Any, Callable
 
+import jwt
 from fastapi import Depends, HTTPException, status
 from fastapi.security import OAuth2PasswordBearer
-from jose import JWTError, jwt
 from passlib.context import CryptContext
 from sqlalchemy import select
 from sqlalchemy.orm import Session
@@ -12,37 +12,47 @@ from app.core.config import settings
 from app.database import get_db
 
 pwd_context = CryptContext(schemes=["bcrypt"], deprecated="auto")
-oauth2_scheme = OAuth2PasswordBearer(tokenUrl=f"{settings.API_V1_STR}/auth/token")
+oauth2_scheme = OAuth2PasswordBearer(tokenUrl=f"{settings.API_V1_STR}/auth/login")
 
 
 def verify_password(plain_password: str, hashed_password: str) -> bool:
+    """Verifies a plain-text password against the stored bcrypt hash."""
     return pwd_context.verify(plain_password, hashed_password)
 
 
 def get_password_hash(password: str) -> str:
+    """Generates a bcrypt hash for a plain-text password."""
     return pwd_context.hash(password)
 
 
-def create_access_token(subject: str | Any, expires_delta: timedelta | None = None) -> str:
+def create_access_token(
+    user_id: int,
+    role: str,
+    expires_delta: timedelta | None = None,
+) -> str:
+    """Generates a signed JWT access token containing subject (user_id) and role claims."""
     now = datetime.now(timezone.utc)
     if expires_delta:
         expire = now + expires_delta
     else:
         expire = now + timedelta(minutes=settings.ACCESS_TOKEN_EXPIRE_MINUTES)
 
-    to_encode: dict[str, Any] = {
-        "sub": str(subject),
+    payload: dict[str, Any] = {
+        "sub": str(user_id),
+        "user_id": user_id,
+        "role": role,
         "exp": expire,
         "iat": now,
     }
-    return jwt.encode(to_encode, settings.JWT_SECRET_KEY, algorithm=settings.ALGORITHM)
+    return jwt.encode(payload, settings.JWT_SECRET_KEY, algorithm=settings.ALGORITHM)
 
 
 def decode_access_token(token: str) -> dict[str, Any]:
+    """Decodes and validates a JWT token using PyJWT."""
     try:
         payload = jwt.decode(token, settings.JWT_SECRET_KEY, algorithms=[settings.ALGORITHM])
         return payload
-    except JWTError:
+    except jwt.PyJWTError:
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Could not validate credentials",
@@ -54,6 +64,10 @@ def get_current_user(
     token: str = Depends(oauth2_scheme),
     db: Session = Depends(get_db),
 ):
+    """
+    Extracts and decodes the Bearer token, fetches the user from the database,
+    and returns the User instance or raises HTTP 401 Unauthorized.
+    """
     from app.models.user import User
 
     credentials_exception = HTTPException(
@@ -63,11 +77,11 @@ def get_current_user(
     )
     try:
         payload = jwt.decode(token, settings.JWT_SECRET_KEY, algorithms=[settings.ALGORITHM])
-        user_id_str: str | None = payload.get("sub")
-        if user_id_str is None:
+        sub: str | None = payload.get("sub")
+        if sub is None:
             raise credentials_exception
-        user_id = int(user_id_str)
-    except (JWTError, ValueError):
+        user_id = int(sub)
+    except (jwt.PyJWTError, ValueError):
         raise credentials_exception
 
     stmt = select(User).where(User.user_id == user_id)
@@ -80,6 +94,10 @@ def get_current_user(
 
 
 def require_role(allowed_roles: list[str]) -> Callable[..., Any]:
+    """
+    Higher-order RBAC dependency ensuring the authenticated user possesses one of the allowed roles.
+    Raises HTTP 403 Forbidden if unauthorized.
+    """
     def role_checker(current_user=Depends(get_current_user)):
         if current_user.role not in allowed_roles:
             raise HTTPException(
