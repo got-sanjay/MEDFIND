@@ -7,10 +7,12 @@ from sqlalchemy import text
 from sqlalchemy.orm import Session
 
 from app.controllers.auth_controller import router as auth_router
+from app.controllers.dispense_controller import router as dispense_router
 from app.controllers.medicine_controller import router as medicine_router
 from app.controllers.order_controller import router as order_router
 from app.controllers.pharmacy_controller import router as pharmacy_router
 from app.controllers.prescription_controller import router as prescription_router
+from app.controllers.substitute_controller import router as substitute_router
 from app.core.config import settings
 from app.database import engine, get_db
 
@@ -24,10 +26,11 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None, None]:
 
 app = FastAPI(
     title=settings.PROJECT_NAME,
-    version="1.0.0",
+    version="1.1.0",
     description=(
-        "Production REST API for Smart Medical Prescription Verification "
-        "and Proximity-Based Nearby Pharmacy Locator System powered by Oracle SQL*Plus."
+        "Enterprise REST API for Smart Medical Prescription Verification, "
+        "Proximity-Based Nearby Pharmacy Locator, Generic Substitution Recommender, "
+        "Anti-Tamper One-Time Dispensation, and DDI Safety Checker powered by Oracle SQL*Plus."
     ),
     docs_url=f"{settings.API_V1_STR}/docs",
     redoc_url=f"{settings.API_V1_STR}/redoc",
@@ -47,19 +50,16 @@ app.add_middleware(
 # Mount Resource-Oriented Controllers under /api/v1/
 app.include_router(auth_router, prefix=settings.API_V1_STR)
 app.include_router(medicine_router, prefix=settings.API_V1_STR)
+app.include_router(substitute_router, prefix=settings.API_V1_STR)
 app.include_router(prescription_router, prefix=settings.API_V1_STR)
+app.include_router(dispense_router, prefix=settings.API_V1_STR)
 app.include_router(pharmacy_router, prefix=settings.API_V1_STR)
 app.include_router(order_router, prefix=settings.API_V1_STR)
 
 
 @app.get("/health", tags=["Health"], summary="Health check endpoint with live database connectivity test")
 def health_check(db: Session = Depends(get_db)) -> dict[str, str]:
-    """
-    Verifies that the application server and underlying Oracle database connection pool
-    are live and executing queries cleanly.
-    """
     try:
-        # Standard Oracle dual table connectivity ping
         db.execute(text("SELECT 1 FROM DUAL"))
         db_status = "healthy"
     except Exception as exc:

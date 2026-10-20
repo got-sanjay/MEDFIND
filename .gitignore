@@ -1,4 +1,5 @@
 .MEDVenv/
 *.exe
 __pycache__
-
+.env
+*.md

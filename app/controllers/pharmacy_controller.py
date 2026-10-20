@@ -1,4 +1,4 @@
-from datetime import datetime, timezone
+from datetime import date, datetime, timedelta, timezone
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session, selectinload
@@ -8,6 +8,7 @@ from app.database import get_db
 from app.models.medicine import Medicine, Pharmacy, PharmacyInventory
 from app.models.order import Order
 from app.models.user import User
+from app.schemas.advanced_schema import PharmacyAlertsResponse, StockAlertItem
 from app.schemas.order_schema import OrderItemResponse, OrderPaginationResponse, OrderResponse, OrderStatusUpdateRequest
 from app.schemas.pharmacy_schema import (
     InventoryItemResponse,
@@ -29,6 +30,73 @@ def _get_pharmacy_profile(current_user: User, db: Session) -> Pharmacy:
     return pharmacy
 
 
+@router.get(
+    "/inventory/alerts",
+    response_model=PharmacyAlertsResponse,
+    status_code=status.HTTP_200_OK,
+    summary="Get low-stock warnings and batches expiring within the next 30 days (PHARMACY only)",
+)
+def get_inventory_alerts(
+    current_user: User = Depends(require_role(["PHARMACY"])),
+    db: Session = Depends(get_db),
+) -> PharmacyAlertsResponse:
+    pharmacy = _get_pharmacy_profile(current_user, db)
+    today = date.today()
+    thirty_days_later = today + timedelta(days=30)
+
+    # Query all inventory items with medicine details for this pharmacy
+    stmt = (
+        select(PharmacyInventory)
+        .options(selectinload(PharmacyInventory.medicine))
+        .where(PharmacyInventory.pharmacy_id == pharmacy.pharmacy_id)
+    )
+    items = db.execute(stmt).scalars().all()
+
+    alert_items: list[StockAlertItem] = []
+    expiring_count = 0
+    low_stock_count = 0
+
+    for inv in items:
+        is_low_stock = inv.stock_quantity <= inv.reorder_threshold
+        is_expiring = inv.expiry_date is not None and (today <= inv.expiry_date <= thirty_days_later)
+
+        if is_low_stock or is_expiring:
+            if is_low_stock and is_expiring:
+                alert_type = "CRITICAL_BOTH"
+                low_stock_count += 1
+                expiring_count += 1
+            elif is_expiring:
+                alert_type = "EXPIRING_SOON"
+                expiring_count += 1
+            else:
+                alert_type = "LOW_STOCK"
+                low_stock_count += 1
+
+            med_brand = inv.medicine.brand_name if inv.medicine else "Unknown"
+            med_generic = inv.medicine.generic_name if inv.medicine else "Unknown"
+
+            alert_items.append(
+                StockAlertItem(
+                    inventory_id=inv.inventory_id,
+                    medicine_id=inv.medicine_id,
+                    brand_name=med_brand,
+                    generic_name=med_generic,
+                    batch_number=inv.batch_number,
+                    stock_quantity=inv.stock_quantity,
+                    reorder_threshold=inv.reorder_threshold,
+                    expiry_date=inv.expiry_date,
+                    alert_type=alert_type,
+                )
+            )
+
+    return PharmacyAlertsResponse(
+        pharmacy_id=pharmacy.pharmacy_id,
+        expiring_soon_count=expiring_count,
+        low_stock_count=low_stock_count,
+        alerts=alert_items,
+    )
+
+
 @router.put(
     "/inventory",
     response_model=InventoryUpsertResponse,
@@ -42,7 +110,6 @@ def upsert_inventory(
 ) -> InventoryUpsertResponse:
     pharmacy = _get_pharmacy_profile(current_user, db)
 
-    # 1. Validate that all medicines exist in catalog
     req_medicine_ids = [item.medicine_id for item in payload.inventory]
     meds_stmt = select(Medicine).where(Medicine.medicine_id.in_(req_medicine_ids))
     existing_meds = db.execute(meds_stmt).scalars().all()
@@ -55,7 +122,6 @@ def upsert_inventory(
             detail=f"Medicine IDs not found in catalog: {list(missing_ids)}",
         )
 
-    # 2. Process upsert for each item (Composite uniqueness on pharmacy_id, medicine_id, batch_number)
     upserted_records: list[PharmacyInventory] = []
     now = datetime.now(timezone.utc)
 

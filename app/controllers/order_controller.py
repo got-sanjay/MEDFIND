@@ -16,6 +16,7 @@ from app.schemas.order_schema import (
     OrderPaginationResponse,
     OrderResponse,
 )
+from app.services.safety_service import check_drug_interactions
 
 router = APIRouter(prefix="/orders", tags=["Orders"])
 
@@ -24,7 +25,7 @@ router = APIRouter(prefix="/orders", tags=["Orders"])
     "",
     response_model=OrderResponse,
     status_code=status.HTTP_201_CREATED,
-    summary="Create a new pharmacy order with atomic stock deduction and scheduled drug verification",
+    summary="Create a new pharmacy order with DDI safety check, atomic stock deduction, and scheduled drug verification",
 )
 def create_order(
     order_in: OrderCreateRequest,
@@ -35,6 +36,12 @@ def create_order(
             examples=["idem-uuid-98765"],
         ),
     ] = None,
+    x_doctor_override: Annotated[
+        bool,
+        Header(
+            description="Header flag authorizing clinical override of drug-drug interaction warnings",
+        ),
+    ] = False,
     current_user: User = Depends(require_role(["PATIENT"])),
     db: Session = Depends(get_db),
 ) -> OrderResponse:
@@ -63,7 +70,14 @@ def create_order(
             detail=f"Medicines not found in catalogue: {list(missing_medicine_ids)}",
         )
 
-    # 3. Scheduled drug enforcement: block ordering without an 'APPROVED' prescription record
+    # 3. Drug-Drug Interaction (DDI) & Clinical Safety Check
+    check_drug_interactions(
+        medicine_ids=requested_medicine_ids,
+        db=db,
+        allow_doctor_override=x_doctor_override,
+    )
+
+    # 4. Scheduled drug enforcement: block ordering without an 'APPROVED' prescription record
     has_scheduled_drugs = any(
         medicines_map[item.medicine_id].is_scheduled_drug == 1
         for item in order_in.items
@@ -76,7 +90,6 @@ def create_order(
                 detail="One or more items in the order are scheduled drugs requiring a prescription. Please provide a valid 'prescription_id'.",
             )
 
-        # Validate prescription ownership and approved status
         presc_stmt = (
             select(Prescription)
             .options(selectinload(Prescription.verification_logs))
@@ -105,7 +118,7 @@ def create_order(
                 detail="Scheduled drug order rejected: prescription verification status is not 'APPROVED'.",
             )
 
-    # 4. Atomically query and lock/evaluate stock availability at target pharmacy
+    # 5. Atomically query and lock stock availability using SELECT ... FOR UPDATE
     inv_stmt = (
         select(PharmacyInventory)
         .where(
@@ -130,7 +143,7 @@ def create_order(
                 detail=f"Insufficient inventory for '{med_name}'. Requested: {item.quantity}, Available: {avail}",
             )
 
-    # 5. Atomically deduct inventory, calculate totals, create Order and OrderItems
+    # 6. Atomically deduct inventory, calculate totals, create Order and OrderItems
     total_amount = Decimal("0.00")
     order_items_to_create: list[OrderItem] = []
     order_items_response: list[OrderItemResponse] = []
@@ -149,7 +162,6 @@ def create_order(
         inv = inventory_map[item.medicine_id]
         medicine = medicines_map[item.medicine_id]
 
-        # Atomic stock deduction
         inv.stock_quantity -= item.quantity
 
         unit_price = Decimal(str(inv.unit_price))
@@ -180,7 +192,6 @@ def create_order(
     db.commit()
     db.refresh(new_order)
 
-    # Update line item IDs in response
     for resp_item, created_item in zip(order_items_response, order_items_to_create, strict=False):
         resp_item.order_item_id = created_item.order_item_id
 
