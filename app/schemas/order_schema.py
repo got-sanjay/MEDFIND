@@ -1,7 +1,17 @@
 from datetime import datetime
 from decimal import Decimal
 from typing import Literal
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, model_validator
+
+
+class DeliveryAddressRequest(BaseModel):
+    model_config = ConfigDict(str_strip_whitespace=True)
+
+    address_line1: str = Field(..., min_length=1, max_length=255)
+    address_line2: str | None = Field(default=None, max_length=255)
+    city: str = Field(..., min_length=1, max_length=100)
+    state: str = Field(..., min_length=1, max_length=100)
+    postal_code: str = Field(..., min_length=3, max_length=20)
 
 
 class OrderItemCreateRequest(BaseModel):
@@ -11,6 +21,14 @@ class OrderItemCreateRequest(BaseModel):
 
 class OrderCreateRequest(BaseModel):
     pharmacy_id: int = Field(..., gt=0, description="Selected fulfillment pharmacy identifier")
+    fulfillment_type: Literal["PICKUP", "DELIVERY"] = Field(
+        default="PICKUP",
+        description="Whether the order will be collected at the pharmacy or delivered",
+    )
+    delivery_address: DeliveryAddressRequest | None = Field(
+        default=None,
+        description="Required destination for delivery orders",
+    )
     prescription_id: int | None = Field(
         default=None,
         description="Prescription ID required if any item in cart is a scheduled drug",
@@ -20,6 +38,12 @@ class OrderCreateRequest(BaseModel):
         min_length=1,
         description="List of order items to purchase (at least one item required)",
     )
+
+    @model_validator(mode="after")
+    def require_delivery_address(self) -> "OrderCreateRequest":
+        if self.fulfillment_type == "DELIVERY" and self.delivery_address is None:
+            raise ValueError("A delivery address is required for delivery orders.")
+        return self
 
 
 class OrderItemResponse(BaseModel):
@@ -40,6 +64,10 @@ class OrderResponse(BaseModel):
     patient_id: int = Field(..., description="Patient user identifier")
     pharmacy_id: int = Field(..., description="Fulfilling pharmacy identifier")
     prescription_id: int | None = Field(default=None, description="Associated prescription ID")
+    fulfillment_type: Literal["PICKUP", "DELIVERY"] = Field(default="PICKUP")
+    delivery_recipient_name: str | None = None
+    delivery_recipient_phone: str | None = None
+    delivery_address: str | None = None
     total_amount: Decimal = Field(..., description="Total order amount")
     order_status: str = Field(..., description="Current status of the order")
     created_at: datetime = Field(..., description="Order timestamp")
@@ -50,7 +78,13 @@ class OrderResponse(BaseModel):
 
 
 class OrderStatusUpdateRequest(BaseModel):
-    status: Literal["READY_FOR_PICKUP", "COMPLETED", "CANCELLED"] = Field(
+    status: Literal[
+        "READY_FOR_PICKUP",
+        "OUT_FOR_DELIVERY",
+        "COMPLETED",
+        "DELIVERED",
+        "CANCELLED",
+    ] = Field(
         ...,
         description="Target status update for the order",
         examples=["READY_FOR_PICKUP"],

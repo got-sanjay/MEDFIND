@@ -31,9 +31,9 @@ def register(
 
     if existing_user:
         if existing_user.email == user_in.email.lower().strip():
-            detail = "An account with this email address already exists."
+            detail = f"An account with this {user_in.email.lower().strip()} address already exists."
         else:
-            detail = "An account with this phone number already exists."
+            detail = f"An account with this {user_in.phone_number.strip()} phone number already exists."
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail=detail,

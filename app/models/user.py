@@ -17,6 +17,7 @@ from app.database import Base
 if TYPE_CHECKING:
     from app.models.medicine import Pharmacy
     from app.models.order import Order, Prescription, VerificationLog
+    from app.models.patient_address import PatientAddress
 
 
 class User(Base):
@@ -29,6 +30,11 @@ class User(Base):
     password_hash: Mapped[str] = mapped_column("PASSWORD_HASH", String(255), nullable=False)
     role: Mapped[str] = mapped_column("ROLE", String(20), nullable=False)
     is_verified: Mapped[int] = mapped_column("IS_VERIFIED", SmallInteger, default=0, nullable=False)
+    address_line1: Mapped[str | None] = mapped_column("ADDRESS_LINE1", String(255), nullable=True)
+    address_line2: Mapped[str | None] = mapped_column("ADDRESS_LINE2", String(255), nullable=True)
+    city: Mapped[str | None] = mapped_column("CITY", String(100), nullable=True)
+    state: Mapped[str | None] = mapped_column("STATE", String(100), nullable=True)
+    postal_code: Mapped[str | None] = mapped_column("POSTAL_CODE", String(20), nullable=True)
     created_at: Mapped[datetime] = mapped_column("CREATED_AT", DateTime, server_default=func.now(), nullable=False)
 
     __table_args__ = (
@@ -56,6 +62,11 @@ class User(Base):
     )
     orders: Mapped[list["Order"]] = relationship(
         "Order",
+        back_populates="patient",
+        cascade="all, delete-orphan",
+    )
+    patient_addresses: Mapped[list["PatientAddress"]] = relationship(
+        "PatientAddress",
         back_populates="patient",
         cascade="all, delete-orphan",
     )

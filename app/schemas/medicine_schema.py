@@ -25,6 +25,10 @@ class MedicineSearchResultItem(BaseModel):
     brand_name: str = Field(..., description="Commercial brand name")
     generic_name: str = Field(..., description="Chemical generic name")
     category: str = Field(..., description="Therapeutic category")
+    formulation_strength: str | None = Field(
+        default=None,
+        description="Medicine formulation and strength",
+    )
     is_scheduled_drug: bool = Field(..., description="Flag indicating if prescription is mandatory")
     pharmacy: PharmacyInventoryResponse = Field(..., description="Nearby pharmacy stocking this medicine")
 

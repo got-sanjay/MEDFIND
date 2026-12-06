@@ -3,3 +3,5 @@
 __pycache__
 .env
 *.md
+passwordChange.py
+inserValues.py

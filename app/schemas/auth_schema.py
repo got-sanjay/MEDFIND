@@ -30,9 +30,9 @@ class UserRegisterRequest(BaseModel):
         description="Plain-text password (minimum 8 characters)",
         examples=["SecurePassw0rd!"],
     )
-    role: Literal["PATIENT", "DOCTOR", "PHARMACY", "ADMIN"] = Field(
+    role: Literal["PATIENT"] = Field(
         default="PATIENT",
-        description="System role governing access permissions",
+        description="Public registration is limited to patient accounts",
         examples=["PATIENT"],
     )
 

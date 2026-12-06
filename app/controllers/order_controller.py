@@ -118,6 +118,26 @@ def create_order(
                 detail="Scheduled drug order rejected: prescription verification status is not 'APPROVED'.",
             )
 
+    delivery_address = order_in.delivery_address
+    formatted_delivery_address = None
+    if order_in.fulfillment_type == "DELIVERY":
+        if delivery_address is None:
+            raise HTTPException(
+                status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                detail="A delivery address is required for delivery orders.",
+            )
+        formatted_delivery_address = ", ".join(
+            part
+            for part in (
+                delivery_address.address_line1,
+                delivery_address.address_line2,
+                delivery_address.city,
+                delivery_address.state,
+                delivery_address.postal_code,
+            )
+            if part
+        )
+
     # 5. Atomically query and lock stock availability using SELECT ... FOR UPDATE
     inv_stmt = (
         select(PharmacyInventory)
@@ -154,6 +174,10 @@ def create_order(
         prescription_id=order_in.prescription_id,
         total_amount=Decimal("0.00"),
         order_status="PLACED",
+        fulfillment_type=order_in.fulfillment_type,
+        delivery_recipient_name=current_user.name if formatted_delivery_address else None,
+        delivery_recipient_phone=current_user.phone_number if formatted_delivery_address else None,
+        delivery_address=formatted_delivery_address,
     )
     db.add(new_order)
     db.flush()
@@ -200,6 +224,10 @@ def create_order(
         patient_id=new_order.patient_id,
         pharmacy_id=new_order.pharmacy_id,
         prescription_id=new_order.prescription_id,
+        fulfillment_type=new_order.fulfillment_type,
+        delivery_recipient_name=new_order.delivery_recipient_name,
+        delivery_recipient_phone=new_order.delivery_recipient_phone,
+        delivery_address=new_order.delivery_address,
         total_amount=new_order.total_amount,
         order_status=new_order.order_status,
         created_at=new_order.created_at,
@@ -253,6 +281,10 @@ def get_patient_orders(
                 patient_id=ord_obj.patient_id,
                 pharmacy_id=ord_obj.pharmacy_id,
                 prescription_id=ord_obj.prescription_id,
+                fulfillment_type=ord_obj.fulfillment_type,
+                delivery_recipient_name=ord_obj.delivery_recipient_name,
+                delivery_recipient_phone=ord_obj.delivery_recipient_phone,
+                delivery_address=ord_obj.delivery_address,
                 total_amount=ord_obj.total_amount,
                 order_status=ord_obj.order_status,
                 created_at=ord_obj.created_at,

@@ -1,28 +1,35 @@
 from datetime import datetime, timedelta, timezone
 from typing import Any, Callable
 
+import bcrypt
 import jwt
 from fastapi import Depends, HTTPException, status
 from fastapi.security import OAuth2PasswordBearer
-from passlib.context import CryptContext
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.core.config import settings
 from app.database import get_db
 
-pwd_context = CryptContext(schemes=["bcrypt"], deprecated="auto")
 oauth2_scheme = OAuth2PasswordBearer(tokenUrl=f"{settings.API_V1_STR}/auth/login")
 
 
 def verify_password(plain_password: str, hashed_password: str) -> bool:
-    """Verifies a plain-text password against the stored bcrypt hash."""
-    return pwd_context.verify(plain_password, hashed_password)
+    """Verifies a plain-text password against the stored bcrypt hash directly via bcrypt."""
+    try:
+        # Truncate to 72 bytes per bcrypt standard specification
+        pwd_bytes = plain_password.encode("utf-8")[:72]
+        return bcrypt.checkpw(pwd_bytes, hashed_password.encode("utf-8"))
+    except Exception:
+        return False
 
 
 def get_password_hash(password: str) -> str:
-    """Generates a bcrypt hash for a plain-text password."""
-    return pwd_context.hash(password)
+    """Generates a secure bcrypt hash for a plain-text password directly via bcrypt."""
+    # Truncate to 72 bytes per bcrypt standard specification
+    pwd_bytes = password.encode("utf-8")[:72]
+    salt = bcrypt.gensalt(rounds=12)
+    return bcrypt.hashpw(pwd_bytes, salt).decode("utf-8")
 
 
 def create_access_token(

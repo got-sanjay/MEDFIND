@@ -1,0 +1,312 @@
+import {
+  AuthResponse,
+  DeliveryAddress,
+  InventoryItem,
+  MedicineResult,
+  OrderRecord,
+  PatientAddress,
+  PatientProfile,
+  Prescription,
+  StockAlert,
+  UserRole,
+} from '../types';
+
+const API_BASE = '/api/v1';
+
+interface MedicineSearchApiResponse {
+  total_matches: number;
+  page: number;
+  limit: number;
+  results: {
+    medicine_id: number;
+    brand_name: string;
+    generic_name: string;
+    category: string;
+    formulation_strength?: string | null;
+    is_scheduled_drug: boolean;
+    pharmacy: {
+      pharmacy_id: number;
+      pharmacy_name: string;
+      address: string;
+      latitude: number;
+      longitude: number;
+      distance_km: number;
+      stock_quantity: number;
+      batch_number: string;
+      unit_price: number | string;
+    };
+  }[];
+}
+
+interface InventoryApiItem {
+  inventory_id: number;
+  medicine_id: number;
+  batch_number: string;
+  stock_quantity: number;
+  unit_price: number | string;
+  expiry_date: string | null;
+  reorder_threshold: number;
+  brand_name: string | null;
+  generic_name: string | null;
+  formulation_strength: string | null;
+}
+
+const getHeaders = (isJson = true): HeadersInit => {
+  const headers: Record<string, string> = {};
+  const token = getAuthToken();
+  if (isJson) headers['Content-Type'] = 'application/json';
+  if (token) headers.Authorization = `Bearer ${token}`;
+  return headers;
+};
+
+const request = async <T>(path: string, init: RequestInit = {}): Promise<T> => {
+  let response: Response;
+  try {
+    response = await fetch(`${API_BASE}${path}`, {
+      ...init,
+      headers: { ...getHeaders(!(init.body instanceof FormData)), ...init.headers },
+    });
+  } catch {
+    throw new Error('Cannot reach the MEDFINDER backend. Check that the API server is running.');
+  }
+
+  if (!response.ok) {
+    const body: unknown = await response.json().catch(() => null);
+    const detail =
+      typeof body === 'object' && body !== null && 'detail' in body
+        ? (body as { detail: unknown }).detail
+        : null;
+    const message =
+      typeof detail === 'string'
+        ? detail
+        : Array.isArray(detail)
+          ? detail.map((item) => (typeof item === 'object' && item !== null && 'msg' in item ? item.msg : '')).join(', ')
+          : `Backend request failed (${response.status})`;
+    throw new Error(message);
+  }
+
+  return (await response.json()) as T;
+};
+
+export const getAuthToken = (): string | null => localStorage.getItem('medfinder_token');
+
+export const setAuthData = (token: string, role: UserRole, userId: number, name: string, email: string) => {
+  localStorage.setItem('medfinder_token', token);
+  localStorage.setItem('medfinder_role', role);
+  localStorage.setItem('medfinder_user_id', String(userId));
+  localStorage.setItem('medfinder_name', name);
+  localStorage.setItem('medfinder_email', email);
+};
+
+export const clearAuthData = () => {
+  localStorage.removeItem('medfinder_token');
+  localStorage.removeItem('medfinder_role');
+  localStorage.removeItem('medfinder_user_id');
+  localStorage.removeItem('medfinder_name');
+  localStorage.removeItem('medfinder_email');
+};
+
+const isRecord = (value: unknown): value is Record<string, unknown> =>
+  typeof value === 'object' && value !== null;
+
+const isMedicineSearchResponse = (value: unknown): value is MedicineSearchApiResponse =>
+  isRecord(value) &&
+  typeof value.total_matches === 'number' &&
+  typeof value.page === 'number' &&
+  typeof value.limit === 'number' &&
+  Array.isArray(value.results) &&
+  value.results.every(
+    (item) =>
+      isRecord(item) &&
+      typeof item.medicine_id === 'number' &&
+      typeof item.brand_name === 'string' &&
+      typeof item.generic_name === 'string' &&
+      typeof item.is_scheduled_drug === 'boolean' &&
+      isRecord(item.pharmacy) &&
+      typeof item.pharmacy.pharmacy_id === 'number' &&
+      typeof item.pharmacy.pharmacy_name === 'string' &&
+      typeof item.pharmacy.address === 'string' &&
+      typeof item.pharmacy.latitude === 'number' &&
+      typeof item.pharmacy.longitude === 'number' &&
+      typeof item.pharmacy.distance_km === 'number' &&
+      typeof item.pharmacy.stock_quantity === 'number' &&
+      typeof item.pharmacy.batch_number === 'string' &&
+      (typeof item.pharmacy.unit_price === 'number' || typeof item.pharmacy.unit_price === 'string')
+  );
+
+const toInventoryItem = (item: InventoryApiItem): InventoryItem => ({
+  inventory_id: item.inventory_id,
+  medicine_id: item.medicine_id,
+  brand_name: item.brand_name || 'Medicine',
+  generic_name: item.generic_name || '',
+  dosage_form: 'Not specified',
+  strength: item.formulation_strength || 'Strength not listed',
+  stock_quantity: item.stock_quantity,
+  reorder_threshold: item.reorder_threshold,
+  batch_number: item.batch_number,
+  unit_price: Number(item.unit_price),
+  expiry_date: item.expiry_date || '',
+});
+
+export const api = {
+  login(email: string, password: string): Promise<AuthResponse> {
+    return request<AuthResponse>('/auth/login', {
+      method: 'POST',
+      body: JSON.stringify({ email, password }),
+    });
+  },
+
+  register(data: { name: string; email: string; phone_number: string; password: string }): Promise<AuthResponse> {
+    return request<AuthResponse>('/auth/register', {
+      method: 'POST',
+      body: JSON.stringify(data),
+    });
+  },
+
+  getPatientProfile(): Promise<PatientProfile> {
+    return request<PatientProfile>('/patients/me/profile');
+  },
+
+  updatePatientProfile(data: Omit<PatientProfile, 'user_id' | 'email'>): Promise<PatientProfile> {
+    return request<PatientProfile>('/patients/me/profile', {
+      method: 'PUT',
+      body: JSON.stringify(data),
+    });
+  },
+
+  getPatientAddresses(): Promise<PatientAddress[]> {
+    return request<PatientAddress[]>('/patients/me/addresses');
+  },
+
+  createPatientAddress(data: Omit<PatientAddress, 'address_id' | 'patient_id'>): Promise<PatientAddress> {
+    return request<PatientAddress>('/patients/me/addresses', {
+      method: 'POST',
+      body: JSON.stringify(data),
+    });
+  },
+
+  async searchMedicines(params: {
+    query?: string;
+    latitude: number;
+    longitude: number;
+    radius_km?: number;
+    page?: number;
+    limit?: number;
+  }): Promise<{ items: MedicineResult[]; total: number; page: number; total_pages: number }> {
+    const query = new URLSearchParams({
+      latitude: String(params.latitude),
+      longitude: String(params.longitude),
+      radius_km: String(params.radius_km || 15),
+      page: String(params.page || 1),
+      limit: String(params.limit || 20),
+    });
+    if (params.query?.trim()) query.set('query', params.query.trim());
+
+    const data = await request<unknown>(`/medicines?${query.toString()}`);
+    if (!isMedicineSearchResponse(data)) {
+      throw new Error('The backend returned an unexpected medicine search response.');
+    }
+
+    return {
+      items: data.results.map(({ pharmacy, ...medicine }) => ({
+        medicine_id: medicine.medicine_id,
+        brand_name: medicine.brand_name,
+        generic_name: medicine.generic_name,
+        dosage_form: 'Not specified',
+        strength: medicine.formulation_strength || 'Strength not listed',
+        is_scheduled_drug: medicine.is_scheduled_drug,
+        unit_price: Number(pharmacy.unit_price),
+        stock_quantity: pharmacy.stock_quantity,
+        batch_number: pharmacy.batch_number,
+        pharmacy_id: pharmacy.pharmacy_id,
+        pharmacy_name: pharmacy.pharmacy_name,
+        pharmacy_address: pharmacy.address,
+        pharmacy_latitude: pharmacy.latitude,
+        pharmacy_longitude: pharmacy.longitude,
+        haversine_distance_km: pharmacy.distance_km,
+        verified_partner: true,
+      })),
+      total: data.total_matches,
+      page: data.page,
+      total_pages: Math.ceil(data.total_matches / data.limit) || 1,
+    };
+  },
+
+  async getPrescriptions(): Promise<Prescription[]> {
+    const data = await request<{ results: Prescription[] }>('/prescriptions?page=1&limit=100');
+    return data.results;
+  },
+
+  uploadPrescription(file: File): Promise<Prescription> {
+    const formData = new FormData();
+    formData.append('file', file);
+    return request<Prescription>('/prescriptions', { method: 'POST', body: formData });
+  },
+
+  verifyPrescription(prescriptionId: number, status: 'APPROVED' | 'REJECTED', remarks: string): Promise<Prescription> {
+    return request<Prescription>(`/prescriptions/${prescriptionId}/verifications`, {
+      method: 'PATCH',
+      body: JSON.stringify({ status, remarks }),
+    });
+  },
+
+  async getInventory(): Promise<InventoryItem[]> {
+    const data = await request<InventoryApiItem[]>('/pharmacies/inventory');
+    return data.map(toInventoryItem);
+  },
+
+  async getInventoryAlerts(): Promise<StockAlert[]> {
+    const data = await request<{ alerts: StockAlert[] }>('/pharmacies/inventory/alerts');
+    return data.alerts;
+  },
+
+  async updateInventory(item: {
+    inventory_id: number;
+    medicine_id: number;
+    stock_quantity: number;
+    batch_number: string;
+    unit_price: number;
+    expiry_date: string | null;
+  }): Promise<InventoryItem> {
+    const data = await request<{ updated_items: InventoryApiItem[] }>('/pharmacies/inventory', {
+      method: 'PUT',
+      body: JSON.stringify({ inventory: [item] }),
+    });
+    const updated = data.updated_items[0];
+    if (!updated) throw new Error('The backend did not return the updated inventory item.');
+    return toInventoryItem(updated);
+  },
+
+  async getPatientOrders(): Promise<OrderRecord[]> {
+    const data = await request<{ results: OrderRecord[] }>('/orders?page=1&limit=100');
+    return data.results;
+  },
+
+  async getPharmacyOrders(): Promise<OrderRecord[]> {
+    const data = await request<{ results: OrderRecord[] }>('/pharmacies/orders?page=1&limit=100');
+    return data.results;
+  },
+
+  updateOrderStatus(
+    orderId: number,
+    status: 'READY_FOR_PICKUP' | 'OUT_FOR_DELIVERY' | 'COMPLETED' | 'DELIVERED',
+  ): Promise<OrderRecord> {
+    return request<OrderRecord>(`/pharmacies/orders/${orderId}/status`, {
+      method: 'PATCH',
+      body: JSON.stringify({ status }),
+    });
+  },
+
+  createOrder(data: {
+    pharmacy_id: number;
+    fulfillment_type: 'PICKUP' | 'DELIVERY';
+    delivery_address?: DeliveryAddress | null;
+    prescription_id?: number | null;
+    items: { medicine_id: number; quantity: number }[];
+  }): Promise<OrderRecord> {
+    return request<OrderRecord>('/orders', {
+      method: 'POST',
+      body: JSON.stringify(data),
+    });
+  },
+};

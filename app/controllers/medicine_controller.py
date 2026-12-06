@@ -106,6 +106,7 @@ def get_medicines_nearby(
                 brand_name=med.brand_name,
                 generic_name=med.generic_name,
                 category=med.category,
+                formulation_strength=med.formulation_strength,
                 is_scheduled_drug=bool(med.is_scheduled_drug),
                 pharmacy=pharmacy_dto,
             )

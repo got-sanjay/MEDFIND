@@ -127,12 +127,30 @@ class Order(Base):
     )
     total_amount: Mapped[Decimal] = mapped_column("TOTAL_AMOUNT", Numeric(10, 2), nullable=False)
     order_status: Mapped[str] = mapped_column("ORDER_STATUS", String(30), default="PLACED", nullable=False)
+    fulfillment_type: Mapped[str] = mapped_column(
+        "FULFILLMENT_TYPE",
+        String(20),
+        default="PICKUP",
+        server_default="PICKUP",
+        nullable=False,
+    )
+    delivery_recipient_name: Mapped[str | None] = mapped_column(
+        "DELIVERY_RECIPIENT_NAME", String(100), nullable=True
+    )
+    delivery_recipient_phone: Mapped[str | None] = mapped_column(
+        "DELIVERY_RECIPIENT_PHONE", String(20), nullable=True
+    )
+    delivery_address: Mapped[str | None] = mapped_column("DELIVERY_ADDRESS", String(1000), nullable=True)
     created_at: Mapped[datetime] = mapped_column("CREATED_AT", DateTime, server_default=func.now(), nullable=False)
 
     __table_args__ = (
         CheckConstraint(
-            "order_status IN ('PLACED', 'READY_FOR_PICKUP', 'COMPLETED', 'CANCELLED')",
+            "order_status IN ('PLACED', 'READY_FOR_PICKUP', 'OUT_FOR_DELIVERY', 'COMPLETED', 'DELIVERED', 'CANCELLED')",
             name="chk_orders_status",
+        ),
+        CheckConstraint(
+            "fulfillment_type IN ('PICKUP', 'DELIVERY')",
+            name="chk_orders_fulfillment",
         ),
     )
 

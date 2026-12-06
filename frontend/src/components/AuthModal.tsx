@@ -1,0 +1,202 @@
+import React, { useState } from 'react';
+import { useAuth } from '../context/AuthContext';
+import { api } from '../services/api';
+import { KeyRound, Mail, User as UserIcon, Phone, Check, AlertCircle, X } from 'lucide-react';
+
+interface AuthModalProps {
+  isOpen: boolean;
+  onClose: () => void;
+}
+
+export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onClose }) => {
+  const { login } = useAuth();
+  const [tab, setTab] = useState<'login' | 'register'>('login');
+  const [email, setEmail] = useState('');
+  const [password, setPassword] = useState('');
+  const [name, setName] = useState('');
+  const [phone, setPhone] = useState('');
+  const [loading, setLoading] = useState(false);
+  const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [successMsg, setSuccessMsg] = useState<string | null>(null);
+
+  if (!isOpen) return null;
+
+  const handleSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setErrorMsg(null);
+    setSuccessMsg(null);
+    setLoading(true);
+
+    try {
+      if (tab === 'login') {
+        const res = await api.login(email, password);
+        login(res.access_token, res.role, res.user_id, email.split('@')[0], email);
+        setSuccessMsg('Authenticated successfully. Redirecting to workspace...');
+        setTimeout(() => {
+          onClose();
+        }, 800);
+      } else {
+        const res = await api.register({
+          name,
+          email,
+          phone_number: phone,
+          password,
+        });
+        login(res.access_token, res.role, res.user_id, name || email.split('@')[0], email);
+        setSuccessMsg('Account registered with digital cryptographic signature.');
+        setTimeout(() => {
+          onClose();
+        }, 800);
+      }
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : 'Authentication failed.');
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  return (
+    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/60 backdrop-blur-sm animate-in fade-in duration-200">
+      <div className="relative w-full max-w-md bg-white border border-slate-200 rounded-2xl shadow-2xl overflow-hidden">
+        {/* Modal Header */}
+        <div className="px-6 pt-6 pb-4 border-b border-slate-100 flex items-center justify-between bg-slate-50/50">
+          <div>
+            <span className="text-[10px] font-mono font-semibold tracking-wider text-emerald-600 uppercase bg-emerald-50 px-2 py-0.5 rounded border border-emerald-200">
+              MEDFINDER account
+            </span>
+            <h3 className="text-xl font-serif font-bold text-slate-900 mt-1">
+              {tab === 'login' ? 'Sign in' : 'Create patient account'}
+            </h3>
+          </div>
+          <button
+            onClick={onClose}
+            className="p-1 text-slate-400 hover:text-slate-600 rounded-lg hover:bg-slate-100 transition-colors"
+          >
+            <X className="w-5 h-5" />
+          </button>
+        </div>
+
+        {/* Tab switchers */}
+        <div className="grid grid-cols-2 p-1.5 mx-6 mt-4 bg-slate-100 rounded-lg">
+          <button
+            type="button"
+            onClick={() => setTab('login')}
+            className={`py-2 text-xs font-semibold rounded-md transition-all ${
+              tab === 'login' ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-500 hover:text-slate-700'
+            }`}
+          >
+            Authenticate User
+          </button>
+          <button
+            type="button"
+            onClick={() => setTab('register')}
+            className={`py-2 text-xs font-semibold rounded-md transition-all ${
+              tab === 'register' ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-500 hover:text-slate-700'
+            }`}
+          >
+            New Registration
+          </button>
+        </div>
+
+        {/* Alert banners */}
+        {errorMsg && (
+          <div className="mx-6 mt-4 p-3 bg-red-50 border border-red-200 rounded-lg flex items-start gap-2.5 text-xs text-red-700">
+            <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
+            <span>{errorMsg}</span>
+          </div>
+        )}
+
+        {successMsg && (
+          <div className="mx-6 mt-4 p-3 bg-emerald-50 border border-emerald-200 rounded-lg flex items-start gap-2.5 text-xs text-emerald-700">
+            <Check className="w-4 h-4 shrink-0 mt-0.5" />
+            <span>{successMsg}</span>
+          </div>
+        )}
+
+        <form onSubmit={handleSubmit} className="p-6 space-y-4">
+          {tab === 'register' && (
+            <>
+              <div>
+                <label className="block text-xs font-medium text-slate-700 mb-1">Full Legal Name</label>
+                <div className="relative">
+                  <UserIcon className="w-4 h-4 absolute left-3 top-3 text-slate-400" />
+                  <input
+                    type="text"
+                    required
+                    placeholder="e.g. Dr. Rajesh Kumar"
+                    value={name}
+                    onChange={(e) => setName(e.target.value)}
+                    className="w-full pl-9 pr-3 py-2 text-sm bg-white border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-500"
+                  />
+                </div>
+              </div>
+
+              <div>
+                <label className="block text-xs font-medium text-slate-700 mb-1">Phone Number (Tamil Nadu)</label>
+                <div className="relative">
+                  <Phone className="w-4 h-4 absolute left-3 top-3 text-slate-400" />
+                  <input
+                    type="tel"
+                    required
+                    placeholder="+91 98421 00000"
+                    value={phone}
+                    onChange={(e) => setPhone(e.target.value)}
+                    className="w-full pl-9 pr-3 py-2 text-sm bg-white border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-500"
+                  />
+                </div>
+              </div>
+            </>
+          )}
+
+          <div>
+            <label className="block text-xs font-medium text-slate-700 mb-1">Institutional Email</label>
+            <div className="relative">
+              <Mail className="w-4 h-4 absolute left-3 top-3 text-slate-400" />
+              <input
+                type="email"
+                required
+                placeholder="name@hospital.org or patient@domain.com"
+                value={email}
+                onChange={(e) => setEmail(e.target.value)}
+                className="w-full pl-9 pr-3 py-2 text-sm bg-white border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-500"
+              />
+            </div>
+          </div>
+
+          <div>
+            <label className="block text-xs font-medium text-slate-700 mb-1">Cryptographic Password</label>
+            <div className="relative">
+              <KeyRound className="w-4 h-4 absolute left-3 top-3 text-slate-400" />
+              <input
+                type="password"
+                required
+                placeholder="••••••••••••"
+                value={password}
+                onChange={(e) => setPassword(e.target.value)}
+                className="w-full pl-9 pr-3 py-2 text-sm bg-white border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-500"
+              />
+            </div>
+          </div>
+
+          <button
+            type="submit"
+            disabled={loading}
+            className="w-full mt-2 py-2.5 px-4 bg-emerald-600 hover:bg-emerald-700 text-white font-medium text-sm rounded-lg shadow-sm hover:shadow transition-all flex items-center justify-center gap-2 disabled:opacity-50"
+          >
+            {loading ? (
+              <span className="w-4 h-4 border-2 border-white/30 border-t-white rounded-full animate-spin" />
+            ) : (
+              <span>{tab === 'login' ? 'Authorize Session' : 'Register Digital Identity'}</span>
+            )}
+          </button>
+        </form>
+
+        <div className="p-4 bg-slate-50 border-t border-slate-100 text-center">
+          <p className="text-[11px] text-slate-500 font-mono">
+            JWT standard compliance: OAuth2 Password Bearer with HMAC-SHA256
+          </p>
+        </div>
+      </div>
+    </div>
+  );
+};

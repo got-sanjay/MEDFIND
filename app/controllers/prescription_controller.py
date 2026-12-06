@@ -1,4 +1,3 @@
-import os
 import uuid
 from datetime import datetime, timezone
 from pathlib import Path
@@ -19,6 +18,12 @@ from app.core.security import get_current_user, require_role
 from app.database import get_db
 from app.models.order import Prescription, VerificationLog
 from app.models.user import Doctor, User
+from app.services.ocr_service import (
+    InvalidPrescriptionFile,
+    OCRProcessingError,
+    OCRUnavailableError,
+    extract_prescription_text,
+)
 from app.schemas.prescription_schema import (
     PrescriptionPaginationResponse,
     PrescriptionResponse,
@@ -27,18 +32,22 @@ from app.schemas.prescription_schema import (
 
 router = APIRouter(prefix="/prescriptions", tags=["Prescriptions"])
 
-UPLOAD_DIR = Path("uploads/prescriptions")
+UPLOAD_DIR = Path(__file__).resolve().parents[2] / "uploads" / "prescriptions"
 UPLOAD_DIR.mkdir(parents=True, exist_ok=True)
+MAX_UPLOAD_SIZE = 10 * 1024 * 1024
 
 
 @router.post(
     "",
     response_model=PrescriptionResponse,
     status_code=status.HTTP_201_CREATED,
-    summary="Upload a new prescription image (PATIENT only)",
+    summary="Upload a prescription for local OCR (PATIENT only)",
 )
 def upload_prescription(
-    file: UploadFile = File(..., description="Prescription image file (PNG, JPG, PDF)"),
+    file: UploadFile = File(
+        ...,
+        description="Prescription image or PDF (JPG, PNG, WEBP, PDF; maximum 10 MB)",
+    ),
     current_user: User = Depends(require_role(["PATIENT"])),
     db: Session = Depends(get_db),
 ) -> PrescriptionResponse:
@@ -51,34 +60,65 @@ def upload_prescription(
             detail=f"Unsupported file format '{file_ext}'. Allowed formats: {list(allowed_extensions)}",
         )
 
-    # 2. Persist mock file reference locally
+    contents = file.file.read(MAX_UPLOAD_SIZE + 1)
+    if not contents:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="The uploaded prescription file is empty.",
+        )
+    if len(contents) > MAX_UPLOAD_SIZE:
+        raise HTTPException(
+            status_code=status.HTTP_413_REQUEST_ENTITY_TOO_LARGE,
+            detail="Prescription files must be 10 MB or smaller.",
+        )
+
+    try:
+        ocr_result = extract_prescription_text(contents, file_ext)
+    except InvalidPrescriptionFile as exc:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail=str(exc),
+        ) from exc
+    except OCRUnavailableError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="Local prescription OCR is unavailable. Install the project requirements and restart the backend.",
+        ) from exc
+    except OCRProcessingError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail=str(exc),
+        ) from exc
+
     unique_filename = f"rx_{current_user.user_id}_{uuid.uuid4().hex[:12]}{file_ext}"
     saved_path = UPLOAD_DIR / unique_filename
 
     try:
-        with open(saved_path, "wb") as buffer:
-            contents = file.file.read()
-            buffer.write(contents)
-    except Exception as exc:
+        saved_path.write_bytes(contents)
+    except OSError as exc:
         raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            detail=f"Failed to store prescription file: {str(exc)}",
-        )
+            detail="Failed to store prescription file.",
+        ) from exc
 
-    mock_image_url = f"/static/prescriptions/{unique_filename}"
+    image_url = f"/static/prescriptions/{unique_filename}"
 
-    # 3. Create record in PRESCRIPTIONS table with cv_verification_status='PENDING'
     new_prescription = Prescription(
         patient_id=current_user.user_id,
-        image_url=mock_image_url,
-        cv_extracted_text=None,
-        cv_confidence_score=None,
-        cv_verification_status="PENDING",
+        image_url=image_url,
+        cv_extracted_text=ocr_result.text or None,
+        cv_confidence_score=ocr_result.confidence,
+        cv_verification_status="PENDING" if ocr_result.text else "UNREADABLE",
         detected_doctor_reg=None,
         detected_hospital_name=None,
     )
     db.add(new_prescription)
-    db.commit()
+    try:
+        db.commit()
+    except Exception:
+        db.rollback()
+        saved_path.unlink(missing_ok=True)
+        raise
     db.refresh(new_prescription)
 
     return PrescriptionResponse.model_validate(new_prescription)
@@ -110,18 +150,7 @@ def get_prescriptions(
         count_stmt = count_stmt.where(Prescription.patient_id == current_user.user_id)
 
     elif current_user.role == "DOCTOR":
-        # Doctor views pending prescriptions assigned to or detected for their hospital
-        doctor_stmt = select(Doctor).where(Doctor.user_id == current_user.user_id)
-        doctor = db.execute(doctor_stmt).scalar_one_or_none()
-        if not doctor:
-            raise HTTPException(
-                status_code=status.HTTP_404_NOT_FOUND,
-                detail="Doctor profile not found for authenticated user",
-            )
-
-        # Show pending verification prescriptions or hospital associated prescriptions
-        base_stmt = base_stmt.where(Prescription.cv_verification_status.in_(["PENDING", "FLAGGED_SUSPICIOUS"]))
-        count_stmt = count_stmt.where(Prescription.cv_verification_status.in_(["PENDING", "FLAGGED_SUSPICIOUS"]))
+        pass
 
     elif current_user.role in ("ADMIN", "PHARMACY"):
         # Pharmacists and Admins can view prescriptions submitted to orders/platform
@@ -206,6 +235,11 @@ def verify_prescription(
     )
     db.add(audit_log)
     db.commit()
-    db.refresh(prescription)
+    updated_stmt = (
+        select(Prescription)
+        .options(selectinload(Prescription.verification_logs))
+        .where(Prescription.prescription_id == prescription.prescription_id)
+    )
+    prescription = db.execute(updated_stmt).scalar_one()
 
     return PrescriptionResponse.model_validate(prescription)

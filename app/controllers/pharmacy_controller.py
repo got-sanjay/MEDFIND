@@ -31,6 +31,43 @@ def _get_pharmacy_profile(current_user: User, db: Session) -> Pharmacy:
 
 
 @router.get(
+    "/inventory",
+    response_model=list[InventoryItemResponse],
+    status_code=status.HTTP_200_OK,
+    summary="List inventory for the logged-in pharmacy",
+)
+def get_inventory(
+    current_user: User = Depends(require_role(["PHARMACY"])),
+    db: Session = Depends(get_db),
+) -> list[InventoryItemResponse]:
+    pharmacy = _get_pharmacy_profile(current_user, db)
+    stmt = (
+        select(PharmacyInventory)
+        .options(selectinload(PharmacyInventory.medicine))
+        .where(PharmacyInventory.pharmacy_id == pharmacy.pharmacy_id)
+        .order_by(PharmacyInventory.inventory_id)
+    )
+    items = db.execute(stmt).scalars().all()
+    return [
+        InventoryItemResponse(
+            inventory_id=item.inventory_id,
+            pharmacy_id=item.pharmacy_id,
+            medicine_id=item.medicine_id,
+            batch_number=item.batch_number,
+            stock_quantity=item.stock_quantity,
+            unit_price=item.unit_price,
+            expiry_date=item.expiry_date,
+            reorder_threshold=item.reorder_threshold,
+            brand_name=item.medicine.brand_name if item.medicine else None,
+            generic_name=item.medicine.generic_name if item.medicine else None,
+            formulation_strength=item.medicine.formulation_strength if item.medicine else None,
+            updated_at=item.updated_at,
+        )
+        for item in items
+    ]
+
+
+@router.get(
     "/inventory/alerts",
     response_model=PharmacyAlertsResponse,
     status_code=status.HTTP_200_OK,
@@ -126,16 +163,48 @@ def upsert_inventory(
     now = datetime.now(timezone.utc)
 
     for item in payload.inventory:
-        inv_stmt = select(PharmacyInventory).where(
+        if item.inventory_id is not None:
+            inv_stmt = select(PharmacyInventory).where(
+                PharmacyInventory.inventory_id == item.inventory_id,
+                PharmacyInventory.pharmacy_id == pharmacy.pharmacy_id,
+            )
+        else:
+            inv_stmt = select(PharmacyInventory).where(
+                PharmacyInventory.pharmacy_id == pharmacy.pharmacy_id,
+                PharmacyInventory.medicine_id == item.medicine_id,
+                PharmacyInventory.batch_number == item.batch_number.strip(),
+            )
+        existing_inv = db.execute(inv_stmt).scalar_one_or_none()
+
+        if item.inventory_id is not None and (
+            existing_inv is None or existing_inv.medicine_id != item.medicine_id
+        ):
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail=f"Inventory item {item.inventory_id} not found for this pharmacy and medicine",
+            )
+
+        duplicate_stmt = select(PharmacyInventory.inventory_id).where(
             PharmacyInventory.pharmacy_id == pharmacy.pharmacy_id,
             PharmacyInventory.medicine_id == item.medicine_id,
             PharmacyInventory.batch_number == item.batch_number.strip(),
         )
-        existing_inv = db.execute(inv_stmt).scalar_one_or_none()
+        if existing_inv:
+            duplicate_stmt = duplicate_stmt.where(
+                PharmacyInventory.inventory_id != existing_inv.inventory_id
+            )
+        if db.execute(duplicate_stmt).scalar_one_or_none() is not None:
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail=f"Batch '{item.batch_number.strip()}' already exists for this medicine",
+            )
 
         if existing_inv:
             existing_inv.stock_quantity = item.stock_quantity
+            existing_inv.batch_number = item.batch_number.strip()
             existing_inv.unit_price = item.unit_price
+            if "expiry_date" in item.model_fields_set:
+                existing_inv.expiry_date = item.expiry_date
             existing_inv.updated_at = now
             upserted_records.append(existing_inv)
         else:
@@ -145,6 +214,7 @@ def upsert_inventory(
                 batch_number=item.batch_number.strip(),
                 stock_quantity=item.stock_quantity,
                 unit_price=item.unit_price,
+                expiry_date=item.expiry_date,
                 updated_at=now,
             )
             db.add(new_inv)
@@ -156,7 +226,23 @@ def upsert_inventory(
 
     return InventoryUpsertResponse(
         message=f"Successfully upserted {len(upserted_records)} inventory item(s)",
-        updated_items=[InventoryItemResponse.model_validate(inv) for inv in upserted_records],
+        updated_items=[
+            InventoryItemResponse(
+                inventory_id=inv.inventory_id,
+                pharmacy_id=inv.pharmacy_id,
+                medicine_id=inv.medicine_id,
+                batch_number=inv.batch_number,
+                stock_quantity=inv.stock_quantity,
+                unit_price=inv.unit_price,
+                expiry_date=inv.expiry_date,
+                reorder_threshold=inv.reorder_threshold,
+                brand_name=inv.medicine.brand_name if inv.medicine else None,
+                generic_name=inv.medicine.generic_name if inv.medicine else None,
+                formulation_strength=inv.medicine.formulation_strength if inv.medicine else None,
+                updated_at=inv.updated_at,
+            )
+            for inv in upserted_records
+        ],
     )
 
 
@@ -169,7 +255,7 @@ def upsert_inventory(
 def get_pharmacy_orders(
     order_status: str | None = Query(
         default=None,
-        description="Filter by status (PLACED, READY_FOR_PICKUP, COMPLETED, CANCELLED)",
+        description="Filter by status (PLACED, READY_FOR_PICKUP, OUT_FOR_DELIVERY, COMPLETED, DELIVERED, CANCELLED)",
     ),
     page: int = Query(default=1, ge=1, description="Page number"),
     limit: int = Query(default=20, ge=1, le=100, description="Items per page"),
@@ -227,6 +313,10 @@ def get_pharmacy_orders(
                 patient_id=ord_obj.patient_id,
                 pharmacy_id=ord_obj.pharmacy_id,
                 prescription_id=ord_obj.prescription_id,
+                fulfillment_type=ord_obj.fulfillment_type,
+                delivery_recipient_name=ord_obj.delivery_recipient_name,
+                delivery_recipient_phone=ord_obj.delivery_recipient_phone,
+                delivery_address=ord_obj.delivery_address,
                 total_amount=ord_obj.total_amount,
                 order_status=ord_obj.order_status,
                 created_at=ord_obj.created_at,
@@ -246,7 +336,7 @@ def get_pharmacy_orders(
     "/orders/{order_id}/status",
     response_model=OrderResponse,
     status_code=status.HTTP_200_OK,
-    summary="Update status of an order to READY_FOR_PICKUP or COMPLETED",
+    summary="Advance pickup or delivery orders through their fulfillment status",
 )
 def update_order_status(
     order_id: int,
@@ -273,6 +363,24 @@ def update_order_status(
             detail=f"Order {order_id} not found at your pharmacy",
         )
 
+    allowed_next_status = {
+        "PICKUP": {
+            "PLACED": "READY_FOR_PICKUP",
+            "READY_FOR_PICKUP": "COMPLETED",
+        },
+        "DELIVERY": {
+            "PLACED": "OUT_FOR_DELIVERY",
+            "OUT_FOR_DELIVERY": "DELIVERED",
+        },
+    }
+    if status_in.status != "CANCELLED" and allowed_next_status.get(
+        order_obj.fulfillment_type, {}
+    ).get(order_obj.order_status) != status_in.status:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail=f"Order {order_id} cannot move from {order_obj.order_status} to {status_in.status} for {order_obj.fulfillment_type.lower()} fulfillment.",
+        )
+
     order_obj.order_status = status_in.status
     db.commit()
     db.refresh(order_obj)
@@ -296,6 +404,10 @@ def update_order_status(
         patient_id=order_obj.patient_id,
         pharmacy_id=order_obj.pharmacy_id,
         prescription_id=order_obj.prescription_id,
+        fulfillment_type=order_obj.fulfillment_type,
+        delivery_recipient_name=order_obj.delivery_recipient_name,
+        delivery_recipient_phone=order_obj.delivery_recipient_phone,
+        delivery_address=order_obj.delivery_address,
         total_amount=order_obj.total_amount,
         order_status=order_obj.order_status,
         created_at=order_obj.created_at,
