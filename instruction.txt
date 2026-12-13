@@ -1,7 +1,7 @@
 #Start backend:
 run this code {
 $env:DATABASE_URL="sqlite:///./medblitz.db"
-python -m uvicorn app.main:app --host 127.0.0.1 --port 8000"
+python -m uvicorn app.main:app --host 127.0.0.1 --port 8000
 }
 
 #Start frontend:
@@ -26,7 +26,13 @@ Stop-Process -Id <OwningProcess>
 }
 
 #Stop the full backend in one code {
- $listener = Get-NetTCPConnection -LocalPort 8000 -State Listen | Select-Object -First 1
-Get-Process -Id $listener.OwningProcess
-Stop-Process -Id $listener.OwningProcess
+ $listener = Get-NetTCPConnection -State Listen |
+     Where-Object { $_.LocalPort -eq 8000 } |
+     Select-Object -First 1
+ if ($null -eq $listener) {
+     Write-Output "No backend is currently listening on port 8000."
+ } else {
+     Get-Process -Id $listener.OwningProcess
+     Stop-Process -Id $listener.OwningProcess
+ }
 }
