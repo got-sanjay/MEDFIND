@@ -1,0 +1,32 @@
+#Start backend:
+run this code {
+$env:DATABASE_URL="sqlite:///./medblitz.db"
+python -m uvicorn app.main:app --host 127.0.0.1 --port 8000"
+}
+
+#Start frontend:
+run this code {
+npm run dev -- --host 127.0.0.1
+}
+
+#If you want to restart everything :
+run this code {
+npm --prefix frontend run dev -- --host 127.0.0.1
+}
+
+To stop by process ID, use PowerShell:
+run this code {
+Get-NetTCPConnection -LocalPort 8000,5173 -State Listen |
+cd "C:\Users\Admin\OneDrive\Desktop\WWW\MEDFIND-main"; $env:DATABASE_URL="sqlite:///./medblitz.db"; python -m uvicorn app.main:app --host 127.0.0.1 --port 8000Select-Object LocalPort,OwningProcess
+Stop-Process -Id <OwningProcess>
+}
+
+#Start the frontend{
+ $env:DATABASE_URL="sqlite:///./medblitz.db"; python -m uvicorn app.main:app --host 127.0.0.1 --port 8000
+}
+
+#Stop the full backend in one code {
+ $listener = Get-NetTCPConnection -LocalPort 8000 -State Listen | Select-Object -First 1
+Get-Process -Id $listener.OwningProcess
+Stop-Process -Id $listener.OwningProcess
+}
