@@ -15,15 +15,16 @@ npm --prefix frontend run dev -- --host 127.0.0.1
 }
 
 To stop by process ID, use PowerShell:
-run this code {
+```powershell
 Get-NetTCPConnection -LocalPort 8000,5173 -State Listen |
-$env:DATABASE_URL="sqlite:///./medblitz.db"; python -m uvicorn app.main:app --host 127.0.0.1 --port 8000Select-Object LocalPort,OwningProcess
-Stop-Process -Id <OwningProcess>
-}
+    Select-Object LocalPort, OwningProcess
+```
 
-#Start the frontend{
- $env:DATABASE_URL="sqlite:///./medblitz.db"; python -m uvicorn app.main:app --host 127.0.0.1 --port 8000
-}
+Stop only the process ID for the server you intend to stop:
+
+```powershell
+Stop-Process -Id <OwningProcess>
+```
 
 #Stop the full backend in one code {
  $listener = Get-NetTCPConnection -State Listen |
