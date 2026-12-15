@@ -46,9 +46,13 @@ class UserRegisterRequest(BaseModel):
     hospital_name: str | None = Field(default=None, min_length=2, max_length=150)
     hospital_registration_number: str | None = Field(default=None, min_length=2, max_length=100)
     hospital_address: str | None = Field(default=None, min_length=5, max_length=500)
+    hospital_city: str | None = Field(default=None, min_length=2, max_length=100)
+    hospital_state: str | None = Field(default=None, min_length=2, max_length=100)
     hospital_contact_email: EmailStr | None = None
     pharmacy_name: str | None = Field(default=None, min_length=2, max_length=150)
     pharmacy_address: str | None = Field(default=None, min_length=5, max_length=500)
+    pharmacy_city: str | None = Field(default=None, min_length=2, max_length=100)
+    pharmacy_state: str | None = Field(default=None, min_length=2, max_length=100)
     latitude: float | None = Field(default=None, ge=-90, le=90)
     longitude: float | None = Field(default=None, ge=-180, le=180)
     otp_challenge_id: str = Field(..., min_length=36, max_length=36)
@@ -65,6 +69,8 @@ class UserRegisterRequest(BaseModel):
                 "hospital_name",
                 "hospital_registration_number",
                 "hospital_address",
+                "hospital_city",
+                "hospital_state",
                 "hospital_contact_email",
             )
             missing = [name for name in required if getattr(self, name) is None]
@@ -75,6 +81,8 @@ class UserRegisterRequest(BaseModel):
                 "pharmacy_name",
                 "license_number",
                 "pharmacy_address",
+                "pharmacy_city",
+                "pharmacy_state",
                 "latitude",
                 "longitude",
             )

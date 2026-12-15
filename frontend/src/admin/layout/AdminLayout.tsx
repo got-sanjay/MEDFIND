@@ -6,13 +6,14 @@ import { Topbar } from './Topbar';
 
 interface AdminLayoutProps {
   section: AdminSection;
+  sections: AdminSection[];
   overview: AdminOverview | null;
   admin: { name: string; email: string };
   onLogout: () => void;
   children: React.ReactNode;
 }
 
-export const AdminLayout: React.FC<AdminLayoutProps> = ({ section, overview, admin, onLogout, children }) => {
+export const AdminLayout: React.FC<AdminLayoutProps> = ({ section, sections, overview, admin, onLogout, children }) => {
   const [menuOpen, setMenuOpen] = useState(false);
 
   useEffect(() => setMenuOpen(false), [section.id]);
@@ -28,7 +29,7 @@ export const AdminLayout: React.FC<AdminLayoutProps> = ({ section, overview, adm
 
   return (
     <div className="min-h-screen bg-slate-50 text-slate-900">
-      <Sidebar activeId={section.id} open={menuOpen} onClose={() => setMenuOpen(false)} onLogout={onLogout} />
+      <Sidebar activeId={section.id} open={menuOpen} onClose={() => setMenuOpen(false)} onLogout={onLogout} sections={sections} />
       <div className="lg:pl-64">
         <Topbar
           title={section.label}

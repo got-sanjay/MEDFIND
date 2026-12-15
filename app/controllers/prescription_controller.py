@@ -17,6 +17,7 @@ from sqlalchemy.orm import Session, selectinload
 from app.core.security import get_current_user, require_role
 from app.database import get_db
 from app.models.order import Prescription, VerificationLog
+from app.models.regional_admin import RegionalAdminScope
 from app.models.user import Doctor, User
 from app.services.ocr_service import (
     InvalidPrescriptionFile,
@@ -152,8 +153,17 @@ def get_prescriptions(
     elif current_user.role == "DOCTOR":
         pass
 
-    elif current_user.role in ("ADMIN", "PHARMACY"):
-        # Pharmacists and Admins can view prescriptions submitted to orders/platform
+    elif current_user.role == "ADMIN":
+        if db.get(RegionalAdminScope, current_user.user_id):
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="Regional administrators cannot access prescriptions.",
+            )
+        # Global admins can view prescriptions submitted to orders/platform.
+        pass
+
+    elif current_user.role == "PHARMACY":
+        # Pharmacists can view prescriptions submitted to orders/platform.
         pass
 
     else:

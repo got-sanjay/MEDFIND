@@ -20,7 +20,14 @@ export const AdminApp: React.FC = () => {
   const { logout, userName, userEmail } = useAuth();
   const hash = useHash();
   const overview = useAdminOverview();
-  const section = ADMIN_SECTIONS.find((item) => sectionHref(item.id) === hash) ?? ADMIN_SECTIONS[0];
+  const isGlobalAdmin = overview.data?.admin.is_global_admin !== false;
+  const sections = isGlobalAdmin
+    ? ADMIN_SECTIONS
+    : ADMIN_SECTIONS.filter((item) => ['overview', 'pharmacies', 'doctors'].includes(item.id));
+  const requestedSection = ADMIN_SECTIONS.find((item) => sectionHref(item.id) === hash);
+  const section = requestedSection && sections.includes(requestedSection)
+    ? requestedSection
+    : ADMIN_SECTIONS[0];
 
   // Normalise "/", "#services" and unknown admin links to a real admin URL.
   useEffect(() => {
@@ -43,6 +50,7 @@ export const AdminApp: React.FC = () => {
   return (
     <AdminLayout
       section={section}
+      sections={sections}
       overview={overview.data}
       admin={{
         name: overview.data?.admin.name ?? userName,
@@ -55,9 +63,9 @@ export const AdminApp: React.FC = () => {
       ) : section.id === 'users' ? (
         <UsersPage />
       ) : section.id === 'pharmacies' ? (
-        <PharmaciesPage />
+        <PharmaciesPage isGlobalAdmin={isGlobalAdmin} />
       ) : section.id === 'doctors' ? (
-        <DoctorsPage />
+        <DoctorsPage isGlobalAdmin={isGlobalAdmin} />
       ) : section.id === 'prescriptions' ? (
         <PrescriptionsPage />
       ) : section.id === 'orders' ? (

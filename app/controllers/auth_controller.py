@@ -175,6 +175,8 @@ def register(
         assert user_in.hospital_registration_number is not None
         assert user_in.hospital_name is not None
         assert user_in.hospital_address is not None
+        assert user_in.hospital_city is not None
+        assert user_in.hospital_state is not None
         assert user_in.hospital_contact_email is not None
         assert user_in.license_number is not None
         assert user_in.specialization is not None
@@ -190,9 +192,24 @@ def register(
                 reg_number=user_in.hospital_registration_number.strip(),
                 address=user_in.hospital_address.strip(),
                 contact_email=str(user_in.hospital_contact_email).lower().strip(),
+                city=user_in.hospital_city.strip(),
+                state=user_in.hospital_state.strip(),
             )
             db.add(hospital)
             db.flush()
+        elif not hospital.city or not hospital.state:
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail="This hospital has no assigned city and state. Ask a global administrator to update its location before registering.",
+            )
+        elif (
+            hospital.city.casefold() != user_in.hospital_city.strip().casefold()
+            or hospital.state.casefold() != user_in.hospital_state.strip().casefold()
+        ):
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail="This hospital registration is already associated with a different city or state.",
+            )
 
         db.add(
             Doctor(
@@ -207,6 +224,8 @@ def register(
         assert user_in.pharmacy_name is not None
         assert user_in.license_number is not None
         assert user_in.pharmacy_address is not None
+        assert user_in.pharmacy_city is not None
+        assert user_in.pharmacy_state is not None
         assert user_in.latitude is not None
         assert user_in.longitude is not None
 
@@ -218,6 +237,8 @@ def register(
                 latitude=Decimal(str(user_in.latitude)),
                 longitude=Decimal(str(user_in.longitude)),
                 address=user_in.pharmacy_address.strip(),
+                city=user_in.pharmacy_city.strip(),
+                state=user_in.pharmacy_state.strip(),
             )
         )
 

@@ -11,8 +11,9 @@ import app.models  # noqa: F401  (registers every table)
 from app.core.security import create_access_token
 from app.database import Base, get_db
 from app.main import app as api
+from app.models.medicine import Pharmacy
 from app.models.order import Order, Prescription
-from app.models.user import User
+from app.models.user import Doctor, Hospital, User
 
 
 class AdminOverviewTests(unittest.TestCase):
@@ -83,6 +84,49 @@ class AdminOverviewTests(unittest.TestCase):
         self.assertEqual(body["orders_by_month"][-1]["count"], 1)
         self.assertEqual(len(body["recent_activity"]), 5)
         self.assertNotIn("password_hash", response.text)
+
+    def test_joined_registration_charts_count_year_month_and_total(self) -> None:
+        self._user(1, "ADMIN")
+        self._user(2, "PHARMACY")
+        self._user(3, "DOCTOR")
+        with self.session() as db:
+            hospital = Hospital(
+                hospital_id=1,
+                hospital_name="Test Hospital",
+                reg_number="HOSP-1",
+                address="Test address",
+                contact_email="hospital@example.com",
+            )
+            db.add(hospital)
+            db.flush()
+            db.add_all(
+                [
+                    Pharmacy(
+                        pharmacy_id=1,
+                        user_id=2,
+                        pharmacy_name="Test Pharmacy",
+                        license_number="PHARM-1",
+                        latitude=Decimal("11.0"),
+                        longitude=Decimal("76.0"),
+                        address="Test address",
+                    ),
+                    Doctor(
+                        doctor_id=1,
+                        user_id=3,
+                        hospital_id=hospital.hospital_id,
+                        license_number="DOC-1",
+                        specialization="General",
+                    ),
+                ]
+            )
+            db.commit()
+
+        response = self._get(1, "ADMIN")
+
+        self.assertEqual(response.status_code, 200, response.text)
+        body = response.json()
+        self.assertEqual(body["pharmacy_registrations_by_month"][-1]["count"], 1)
+        self.assertEqual(body["doctor_registrations_by_month"][-1]["count"], 1)
 
 
 if __name__ == "__main__":

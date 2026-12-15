@@ -19,10 +19,19 @@ export const Topbar: React.FC<TopbarProps> = ({ title, overview, admin, onOpenMe
       <Menu className="h-5 w-5" />
     </button>
     <h1 className="min-w-0 flex-1 truncate text-lg font-bold text-slate-900">{title}</h1>
-    <div className="order-last w-full md:order-none md:w-72">
-      <SearchBox overview={overview} />
-    </div>
-    <NotificationsMenu overview={overview} />
+    {overview?.admin.is_global_admin !== false && (
+      <>
+        <div className="order-last w-full md:order-none md:w-72">
+          <SearchBox overview={overview} />
+        </div>
+        <NotificationsMenu overview={overview} />
+      </>
+    )}
+    {overview?.admin.is_global_admin === false && (
+      <p className="order-last w-full text-sm text-slate-600 md:order-none md:w-auto">
+        {overview.admin.region_city}, {overview.admin.region_state}
+      </p>
+    )}
     <ProfileMenu {...admin} onLogout={onLogout} />
   </header>
 );

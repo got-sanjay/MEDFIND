@@ -36,9 +36,13 @@ export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onClose, notice })
   const [hospitalName, setHospitalName] = useState('');
   const [hospitalRegistrationNumber, setHospitalRegistrationNumber] = useState('');
   const [hospitalAddress, setHospitalAddress] = useState('');
+  const [hospitalCity, setHospitalCity] = useState('');
+  const [hospitalState, setHospitalState] = useState('');
   const [hospitalContactEmail, setHospitalContactEmail] = useState('');
   const [pharmacyName, setPharmacyName] = useState('');
   const [pharmacyAddress, setPharmacyAddress] = useState('');
+  const [pharmacyCity, setPharmacyCity] = useState('');
+  const [pharmacyState, setPharmacyState] = useState('');
   const [latitude, setLatitude] = useState('');
   const [longitude, setLongitude] = useState('');
   const [otpChannel, setOtpChannel] = useState<'email' | 'sms'>('email');
@@ -241,6 +245,8 @@ export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onClose, notice })
                 hospital_name: hospitalName,
                 hospital_registration_number: hospitalRegistrationNumber,
                 hospital_address: hospitalAddress,
+                hospital_city: hospitalCity,
+                hospital_state: hospitalState,
                 hospital_contact_email: hospitalContactEmail,
               }
             : {}),
@@ -249,6 +255,8 @@ export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onClose, notice })
                 license_number: licenseNumber,
                 pharmacy_name: pharmacyName,
                 pharmacy_address: pharmacyAddress,
+                pharmacy_city: pharmacyCity,
+                pharmacy_state: pharmacyState,
                 latitude: Number(latitude),
                 longitude: Number(longitude),
               }
@@ -466,6 +474,34 @@ export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onClose, notice })
                       className="w-full px-3 py-2 text-sm bg-white border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-brand-500/20 focus:border-brand-500"
                     />
                   </div>
+                  <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                    <div>
+                      <label htmlFor="hospital-city" className="block text-xs font-medium text-slate-700 mb-1">Hospital City</label>
+                      <input
+                        id="hospital-city"
+                        type="text"
+                        required
+                        minLength={2}
+                        maxLength={100}
+                        value={hospitalCity}
+                        onChange={(e) => setHospitalCity(e.target.value)}
+                        className="w-full px-3 py-2 text-sm bg-white border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-brand-500/20 focus:border-brand-500"
+                      />
+                    </div>
+                    <div>
+                      <label htmlFor="hospital-state" className="block text-xs font-medium text-slate-700 mb-1">Hospital State</label>
+                      <input
+                        id="hospital-state"
+                        type="text"
+                        required
+                        minLength={2}
+                        maxLength={100}
+                        value={hospitalState}
+                        onChange={(e) => setHospitalState(e.target.value)}
+                        className="w-full px-3 py-2 text-sm bg-white border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-brand-500/20 focus:border-brand-500"
+                      />
+                    </div>
+                  </div>
                   <div>
                     <label className="block text-xs font-medium text-slate-700 mb-1">Hospital Contact Email</label>
                     <input
@@ -517,6 +553,34 @@ export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onClose, notice })
                       onChange={(e) => setPharmacyAddress(e.target.value)}
                       className="w-full px-3 py-2 text-sm bg-white border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-brand-500/20 focus:border-brand-500"
                     />
+                  </div>
+                  <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                    <div>
+                      <label htmlFor="pharmacy-city" className="block text-xs font-medium text-slate-700 mb-1">Pharmacy City</label>
+                      <input
+                        id="pharmacy-city"
+                        type="text"
+                        required
+                        minLength={2}
+                        maxLength={100}
+                        value={pharmacyCity}
+                        onChange={(e) => setPharmacyCity(e.target.value)}
+                        className="w-full px-3 py-2 text-sm bg-white border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-brand-500/20 focus:border-brand-500"
+                      />
+                    </div>
+                    <div>
+                      <label htmlFor="pharmacy-state" className="block text-xs font-medium text-slate-700 mb-1">Pharmacy State</label>
+                      <input
+                        id="pharmacy-state"
+                        type="text"
+                        required
+                        minLength={2}
+                        maxLength={100}
+                        value={pharmacyState}
+                        onChange={(e) => setPharmacyState(e.target.value)}
+                        className="w-full px-3 py-2 text-sm bg-white border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-brand-500/20 focus:border-brand-500"
+                      />
+                    </div>
                   </div>
                   <div className="flex flex-wrap items-center gap-3">
                     <button

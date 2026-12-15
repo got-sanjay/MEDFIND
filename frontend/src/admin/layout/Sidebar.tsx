@@ -1,19 +1,21 @@
 import React from 'react';
 import { LogOut, X } from 'lucide-react';
 import { Logo } from '../../components/Logo';
-import { ADMIN_SECTIONS, AdminSectionId, sectionHref } from '../navigation';
+import { sectionHref } from '../navigation';
+import type { AdminSection, AdminSectionId } from '../navigation';
 
 interface SidebarProps {
   activeId: AdminSectionId;
   open: boolean;
   onClose: () => void;
   onLogout: () => void;
+  sections: AdminSection[];
 }
 
 const itemClass =
   'flex w-full items-center gap-3 rounded-lg px-3 py-2.5 text-sm font-medium transition-colors focus-visible:outline-2 focus-visible:outline-brand-300';
 
-export const Sidebar: React.FC<SidebarProps> = ({ activeId, open, onClose, onLogout }) => (
+export const Sidebar: React.FC<SidebarProps> = ({ activeId, open, onClose, onLogout, sections }) => (
   <>
     {open && <div className="fixed inset-0 z-40 bg-navy-950/60 lg:hidden" onClick={onClose} aria-hidden="true" />}
     <aside
@@ -28,7 +30,7 @@ export const Sidebar: React.FC<SidebarProps> = ({ activeId, open, onClose, onLog
         </button>
       </div>
       <nav className="flex-1 space-y-1 overflow-y-auto px-3 py-4" aria-label="Admin">
-        {ADMIN_SECTIONS.map(({ id, label, icon: Icon }) => {
+        {sections.map(({ id, label, icon: Icon }) => {
           const active = id === activeId;
           return (
             <a

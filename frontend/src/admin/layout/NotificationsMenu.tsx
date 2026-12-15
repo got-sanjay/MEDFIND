@@ -12,7 +12,7 @@ export const NotificationsMenu: React.FC<{ overview: AdminOverview | null }> = (
     ? [
         { section: 'doctors' as const, count: pending.doctor_accounts, text: 'Doctor accounts awaiting verification' },
         { section: 'pharmacies' as const, count: pending.pharmacy_accounts, text: 'Pharmacy accounts awaiting verification' },
-        { section: 'prescriptions' as const, count: pending.prescriptions, text: 'Prescriptions awaiting doctor review' },
+        { section: 'prescriptions' as const, count: pending.prescriptions ?? 0, text: 'Prescriptions awaiting doctor review' },
       ].filter((item) => item.count > 0)
     : [];
   const total = items.reduce((sum, item) => sum + item.count, 0);

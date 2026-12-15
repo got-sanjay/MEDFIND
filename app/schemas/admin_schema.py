@@ -2,20 +2,23 @@ from datetime import date, datetime
 from decimal import Decimal
 from typing import Literal
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, EmailStr, Field, SecretStr, model_validator
 
 
 class AdminIdentity(BaseModel):
     name: str
     email: str
+    is_global_admin: bool = True
+    region_city: str | None = None
+    region_state: str | None = None
 
 
 class AdminTotals(BaseModel):
-    users: int
+    users: int | None
     pharmacies: int
     doctors: int
-    prescriptions: int
-    orders: int
+    prescriptions: int | None
+    orders: int | None
 
 
 class MonthlyCount(BaseModel):
@@ -34,7 +37,7 @@ class ActivityItem(BaseModel):
 class PendingCounts(BaseModel):
     doctor_accounts: int
     pharmacy_accounts: int
-    prescriptions: int
+    prescriptions: int | None
 
 
 class PendingAccount(BaseModel):
@@ -94,6 +97,30 @@ class AdminUserListResponse(BaseModel):
     results: list[AdminUserResponse]
 
 
+class RegionalAdminCreateRequest(BaseModel):
+    name: str = Field(min_length=2, max_length=100)
+    email: EmailStr
+    phone_number: str = Field(min_length=7, max_length=20)
+    city: str = Field(min_length=2, max_length=100)
+    state: str = Field(min_length=2, max_length=100)
+    password: SecretStr = Field(min_length=8, max_length=64)
+    confirm_password: SecretStr = Field(min_length=8, max_length=64)
+
+    @model_validator(mode="after")
+    def validate_passwords(self) -> "RegionalAdminCreateRequest":
+        if self.password.get_secret_value() != self.confirm_password.get_secret_value():
+            raise ValueError("Password and confirmation do not match")
+        return self
+
+
+class RegionalAdminCreateResponse(BaseModel):
+    user_id: int
+    name: str
+    email: str
+    city: str
+    state: str
+
+
 class AdminUserUpdateRequest(BaseModel):
     name: str = Field(min_length=2, max_length=100)
     email: str = Field(min_length=3, max_length=150)
@@ -123,14 +150,16 @@ class AdminPharmacyResponse(BaseModel):
     email: str
     phone_number: str
     address: str
+    city: str | None = None
+    state: str | None = None
     license_number: str
     latitude: Decimal
     longitude: Decimal
     registration_date: datetime
     verification_status: str
     is_active: int
-    inventory_count: int = 0
-    order_count: int = 0
+    inventory_count: int | None = 0
+    order_count: int | None = 0
 
 
 class AdminPharmacyListResponse(BaseModel):
@@ -142,6 +171,8 @@ class AdminPharmacyUpdateRequest(BaseModel):
     pharmacy_name: str = Field(min_length=2, max_length=150)
     license_number: str = Field(min_length=2, max_length=100)
     address: str = Field(min_length=5, max_length=500)
+    city: str = Field(min_length=2, max_length=100)
+    state: str = Field(min_length=2, max_length=100)
     latitude: Decimal
     longitude: Decimal
 
@@ -156,6 +187,8 @@ class AdminDoctorResponse(BaseModel):
     license_number: str
     hospital_name: str
     hospital_address: str
+    hospital_city: str | None = None
+    hospital_state: str | None = None
     registration_date: datetime
     verification_status: str
     is_active: int
@@ -172,6 +205,8 @@ class AdminDoctorUpdateRequest(BaseModel):
     license_number: str = Field(min_length=2, max_length=100)
     hospital_name: str = Field(min_length=2, max_length=150)
     hospital_address: str = Field(min_length=5, max_length=500)
+    hospital_city: str = Field(min_length=2, max_length=100)
+    hospital_state: str = Field(min_length=2, max_length=100)
 
 
 class AdminInventoryItem(BaseModel):

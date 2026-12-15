@@ -2,6 +2,7 @@ from app.models.extensions import DrugInteraction, PrescriptionToken, Registrati
 from app.models.medicine import Medicine, Pharmacy, PharmacyInventory
 from app.models.order import Order, OrderItem, Prescription, VerificationLog
 from app.models.patient_address import PatientAddress
+from app.models.regional_admin import RegionalAdminScope
 from app.models.user import Doctor, Hospital, User
 
 __all__ = [
@@ -19,4 +20,5 @@ __all__ = [
     "PrescriptionToken",
     "DrugInteraction",
     "RegistrationOTP",
+    "RegionalAdminScope",
 ]

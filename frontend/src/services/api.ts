@@ -24,6 +24,7 @@ import type {
   AdminPrescription,
   AdminUser,
   PaginatedMeta,
+  RegionalAdminAccount,
 } from '../types/admin';
 
 const API_BASE = '/api/v1';
@@ -189,6 +190,20 @@ export const api = {
   getAdminOverview(signal?: AbortSignal): Promise<AdminOverview> {
     return request<AdminOverview>('/admin/overview', { signal });
   },
+  createRegionalAdmin(data: {
+    name: string;
+    email: string;
+    phone_number: string;
+    city: string;
+    state: string;
+    password: string;
+    confirm_password: string;
+  }): Promise<RegionalAdminAccount> {
+    return request<RegionalAdminAccount>('/admin/regional-admins', {
+      method: 'POST',
+      body: JSON.stringify(data),
+    });
+  },
 
   getAdminUsers(params: { search?: string; role?: string; status?: string; sort?: string; page: number; limit: number }) {
     const query = new URLSearchParams({ page: String(params.page), limit: String(params.limit) });
@@ -309,9 +324,13 @@ export const api = {
     hospital_name?: string;
     hospital_registration_number?: string;
     hospital_address?: string;
+    hospital_city?: string;
+    hospital_state?: string;
     hospital_contact_email?: string;
     pharmacy_name?: string;
     pharmacy_address?: string;
+    pharmacy_city?: string;
+    pharmacy_state?: string;
     latitude?: number;
     longitude?: number;
   }): Promise<AuthResponse> {

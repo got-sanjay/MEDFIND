@@ -13,8 +13,20 @@ export interface ActivityItem {
 }
 
 export interface AdminOverview {
-  admin: { name: string; email: string };
-  totals: { users: number; pharmacies: number; doctors: number; prescriptions: number; orders: number };
+  admin: {
+    name: string;
+    email: string;
+    is_global_admin: boolean;
+    region_city: string | null;
+    region_state: string | null;
+  };
+  totals: {
+    users: number | null;
+    pharmacies: number;
+    doctors: number;
+    prescriptions: number | null;
+    orders: number | null;
+  };
   active_accounts: number;
   inactive_accounts: number;
   registrations_by_month: MonthlyCount[];
@@ -23,9 +35,17 @@ export interface AdminOverview {
   prescriptions_by_month: MonthlyCount[];
   orders_by_month: MonthlyCount[];
   recent_activity: ActivityItem[];
-  pending: { doctor_accounts: number; pharmacy_accounts: number; prescriptions: number };
+  pending: { doctor_accounts: number; pharmacy_accounts: number; prescriptions: number | null };
   pending_accounts: { user_id: number; name: string; role: string; created_at: string }[];
   pending_prescriptions: { prescription_id: number; uploaded_at: string }[];
+}
+
+export interface RegionalAdminAccount {
+  user_id: number;
+  name: string;
+  email: string;
+  city: string;
+  state: string;
 }
 
 export interface PaginatedMeta {
@@ -59,14 +79,16 @@ export interface AdminPharmacy {
   email: string;
   phone_number: string;
   address: string;
+  city: string | null;
+  state: string | null;
   license_number: string;
   latitude: number;
   longitude: number;
   registration_date: string;
   verification_status: 'VERIFIED' | 'PENDING';
   is_active: number;
-  inventory_count: number;
-  order_count: number;
+  inventory_count: number | null;
+  order_count: number | null;
 }
 
 export interface AdminDoctor {
@@ -79,6 +101,8 @@ export interface AdminDoctor {
   license_number: string;
   hospital_name: string;
   hospital_address: string;
+  hospital_city: string | null;
+  hospital_state: string | null;
   registration_date: string;
   verification_status: 'VERIFIED' | 'PENDING';
   is_active: number;

@@ -40,6 +40,8 @@ class Pharmacy(Base):
     latitude: Mapped[Decimal] = mapped_column("LATITUDE", Numeric(10, 8), nullable=False)
     longitude: Mapped[Decimal] = mapped_column("LONGITUDE", Numeric(11, 8), nullable=False)
     address: Mapped[str] = mapped_column("ADDRESS", String(500), nullable=False)
+    city: Mapped[str | None] = mapped_column("CITY", String(100), nullable=True)
+    state: Mapped[str | None] = mapped_column("STATE", String(100), nullable=True)
     is_active: Mapped[int] = mapped_column("IS_ACTIVE", SmallInteger, default=1, nullable=False)
 
     __table_args__ = (

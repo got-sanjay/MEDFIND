@@ -2,14 +2,17 @@ import React from 'react';
 import type { AdminOverview } from '../../types/admin';
 import { formatDate } from '../format';
 
-export const PendingVerifications: React.FC<{ overview: AdminOverview | null }> = ({ overview }) => {
+export const PendingVerifications: React.FC<{
+  overview: AdminOverview | null;
+  isGlobalAdmin?: boolean;
+}> = ({ overview, isGlobalAdmin = true }) => {
   if (!overview) return <p className="py-6 text-center text-sm text-slate-500">No data to show.</p>;
 
   const { pending, pending_accounts: accounts, pending_prescriptions: prescriptions } = overview;
   const counts = [
     { label: 'Doctors', value: pending.doctor_accounts },
     { label: 'Pharmacies', value: pending.pharmacy_accounts },
-    { label: 'Prescriptions', value: pending.prescriptions },
+    ...(isGlobalAdmin ? [{ label: 'Prescriptions', value: pending.prescriptions ?? 0 }] : []),
   ];
   const rows = [
     ...accounts.map((account) => ({
@@ -18,7 +21,7 @@ export const PendingVerifications: React.FC<{ overview: AdminOverview | null }> 
       detail: account.role === 'DOCTOR' ? 'Doctor account' : 'Pharmacy account',
       date: account.created_at,
     })),
-    ...prescriptions.map((prescription) => ({
+    ...(isGlobalAdmin ? prescriptions : []).map((prescription) => ({
       key: `rx-${prescription.prescription_id}`,
       title: `Prescription #${prescription.prescription_id}`,
       detail: 'Awaiting doctor review',

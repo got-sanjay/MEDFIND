@@ -34,6 +34,8 @@ class UserRegisterRequestTests(unittest.TestCase):
             hospital_name="Example Hospital",
             hospital_registration_number="TN-HOSP-123",
             hospital_address="123 Main Road",
+            hospital_city="Coimbatore",
+            hospital_state="Tamil Nadu",
             hospital_contact_email="admin@example.com",
         )
         pharmacy = UserRegisterRequest(
@@ -48,6 +50,8 @@ class UserRegisterRequestTests(unittest.TestCase):
             license_number="TN-PHARM-123",
             pharmacy_name="Example Pharmacy",
             pharmacy_address="45 Market Street",
+            pharmacy_city="Coimbatore",
+            pharmacy_state="Tamil Nadu",
             latitude=11.0168,
             longitude=76.9558,
         )

@@ -17,7 +17,8 @@ BEGIN
             'DRUG_INTERACTIONS', 'PRESCRIPTION_TOKENS',
             'ORDER_ITEMS', 'ORDERS', 'VERIFICATION_LOGS', 'PRESCRIPTIONS',
             'PHARMACY_INVENTORY', 'MEDICINES', 'PHARMACIES', 'DOCTORS',
-            'PATIENT_ADDRESSES', 'HOSPITALS', 'USERS'
+            'REGIONAL_ADMIN_SCOPES',
+            'REGIONAL_ADMIN_SCOPES', 'PATIENT_ADDRESSES', 'HOSPITALS', 'USERS'
         )
     ) LOOP
         EXECUTE IMMEDIATE 'DROP TABLE ' || t.table_name || ' CASCADE CONSTRAINTS PURGE';
@@ -63,6 +64,16 @@ CREATE TABLE patient_addresses (
 
 CREATE INDEX idx_patient_addresses_patient ON patient_addresses (patient_id);
 
+CREATE TABLE regional_admin_scopes (
+    user_id             NUMBER        PRIMARY KEY,
+    city                VARCHAR2(100) NOT NULL,
+    state               VARCHAR2(100) NOT NULL,
+    created_by_user_id  NUMBER        NOT NULL,
+    created_at          TIMESTAMP     DEFAULT CURRENT_TIMESTAMP NOT NULL,
+    CONSTRAINT fk_regional_admin_user FOREIGN KEY (user_id) REFERENCES users (user_id) ON DELETE CASCADE,
+    CONSTRAINT fk_regional_admin_creator FOREIGN KEY (created_by_user_id) REFERENCES users (user_id)
+);
+
 -- ----------------------------------------------------------------------------
 -- 2. HOSPITALS Table
 -- ----------------------------------------------------------------------------
@@ -71,7 +82,9 @@ CREATE TABLE hospitals (
     hospital_name    VARCHAR2(150) NOT NULL,
     reg_number       VARCHAR2(100) NOT NULL UNIQUE,
     address          VARCHAR2(500) NOT NULL,
-    contact_email    VARCHAR2(150) NOT NULL
+    contact_email    VARCHAR2(150) NOT NULL,
+    city             VARCHAR2(100),
+    state            VARCHAR2(100)
 );
 
 -- ----------------------------------------------------------------------------
@@ -98,6 +111,8 @@ CREATE TABLE pharmacies (
     latitude         NUMBER(10, 8)  NOT NULL,
     longitude        NUMBER(11, 8)  NOT NULL,
     address          VARCHAR2(500)  NOT NULL,
+    city             VARCHAR2(100),
+    state            VARCHAR2(100),
     is_active        NUMBER(1)      DEFAULT 1 NOT NULL,
     CONSTRAINT fk_pharmacies_user FOREIGN KEY (user_id) REFERENCES users (user_id) ON DELETE CASCADE,
     CONSTRAINT chk_pharmacies_active CHECK (is_active IN (0, 1))

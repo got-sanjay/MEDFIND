@@ -82,6 +82,8 @@ class Hospital(Base):
     reg_number: Mapped[str] = mapped_column("REG_NUMBER", String(100), unique=True, nullable=False)
     address: Mapped[str] = mapped_column("ADDRESS", String(500), nullable=False)
     contact_email: Mapped[str] = mapped_column("CONTACT_EMAIL", String(150), nullable=False)
+    city: Mapped[str | None] = mapped_column("CITY", String(100), nullable=True)
+    state: Mapped[str | None] = mapped_column("STATE", String(100), nullable=True)
 
     # Relationships
     doctors: Mapped[list["Doctor"]] = relationship(

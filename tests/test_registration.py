@@ -9,7 +9,8 @@ from sqlalchemy.pool import StaticPool
 import app.models  # noqa: F401
 from app.database import Base, get_db
 from app.main import app as api
-from app.models.user import User
+from app.models.medicine import Pharmacy
+from app.models.user import Hospital, User
 
 
 class RegistrationTests(unittest.TestCase):
@@ -130,6 +131,8 @@ class RegistrationTests(unittest.TestCase):
                 "hospital_name": "Example Hospital",
                 "hospital_registration_number": "TN-HOSP-123",
                 "hospital_address": "123 Main Road",
+                "hospital_city": "Coimbatore",
+                "hospital_state": "Tamil Nadu",
                 "hospital_contact_email": "admin@example.com",
             },
         )
@@ -153,12 +156,61 @@ class RegistrationTests(unittest.TestCase):
                 "license_number": "TN-PHARM-123",
                 "pharmacy_name": "Example Pharmacy",
                 "pharmacy_address": "45 Market Street",
+                "pharmacy_city": "Coimbatore",
+                "pharmacy_state": "Tamil Nadu",
                 "latitude": 11.0168,
                 "longitude": 76.9558,
             },
         )
         self.assertEqual(pharmacy_response.status_code, 201, pharmacy_response.text)
         self.assertEqual(pharmacy_response.json()["role"], "PHARMACY")
+        with self.session() as db:
+            hospital = db.scalar(select(Hospital).where(Hospital.reg_number == "TN-HOSP-123"))
+            pharmacy = db.scalar(select(Pharmacy).where(Pharmacy.license_number == "TN-PHARM-123"))
+            self.assertEqual((hospital.city, hospital.state), ("Coimbatore", "Tamil Nadu"))
+            self.assertEqual((pharmacy.city, pharmacy.state), ("Coimbatore", "Tamil Nadu"))
+
+    def test_registration_does_not_assign_a_legacy_hospital_location(self) -> None:
+        with self.session() as db:
+            db.add(Hospital(
+                hospital_name="Legacy Hospital",
+                reg_number="LEGACY-HOSP-1",
+                address="123 Old Road",
+                contact_email="legacy@example.com",
+            ))
+            db.commit()
+
+        email = "legacy-doctor@example.com"
+        phone_number = "+15551234571"
+        challenge_id, code = self._request_code(email, phone_number)
+        response = self.client.post(
+            "/api/v1/auth/register",
+            json={
+                "name": "Legacy Doctor",
+                "email": email,
+                "phone_number": phone_number,
+                "password": "SecurePassw0rd!",
+                "confirm_password": "SecurePassw0rd!",
+                "role": "DOCTOR",
+                "otp_challenge_id": challenge_id,
+                "otp_code": code,
+                "license_number": "LEGACY-DOC-1",
+                "specialization": "General",
+                "hospital_name": "Legacy Hospital",
+                "hospital_registration_number": "LEGACY-HOSP-1",
+                "hospital_address": "123 Old Road",
+                "hospital_city": "Coimbatore",
+                "hospital_state": "Tamil Nadu",
+                "hospital_contact_email": "legacy@example.com",
+            },
+        )
+
+        self.assertEqual(response.status_code, 409, response.text)
+        with self.session() as db:
+            hospital = db.scalar(select(Hospital).where(Hospital.reg_number == "LEGACY-HOSP-1"))
+            self.assertIsNone(hospital.city)
+            self.assertIsNone(hospital.state)
+            self.assertIsNone(db.scalar(select(User).where(User.email == email)))
 
 
 if __name__ == "__main__":

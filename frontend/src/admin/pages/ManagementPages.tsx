@@ -9,6 +9,7 @@ import type {
   AdminPrescription,
   AdminUser,
   PaginatedMeta,
+  RegionalAdminAccount,
 } from '../../types/admin';
 
 const PAGE_SIZE = 20;
@@ -126,7 +127,7 @@ export const AnalyticsPage: React.FC = () => {
   </div>;
 };
 
-export const PharmaciesPage: React.FC = () => {
+export const PharmaciesPage: React.FC<{ isGlobalAdmin?: boolean }> = ({ isGlobalAdmin = true }) => {
   const [rows, setRows] = useState<AdminPharmacy[]>([]);
   const [meta, setMeta] = useState<PaginatedMeta | null>(null);
   const [search, setSearch] = useState('');
@@ -141,12 +142,22 @@ export const PharmaciesPage: React.FC = () => {
     catch (e) { setError(e instanceof Error ? e.message : 'Unable to load pharmacies'); }
   };
   useEffect(() => { void load(); }, [search, page, verification, status]);
-  const open = async (row: AdminPharmacy) => { setSelected(row); setInventory(await api.getAdminPharmacyInventory(row.pharmacy_id)); };
+  const open = async (row: AdminPharmacy) => {
+    setSelected(row);
+    setInventory([]);
+    if (isGlobalAdmin) {
+      try {
+        setInventory(await api.getAdminPharmacyInventory(row.pharmacy_id));
+      } catch (e) {
+        setError(e instanceof Error ? e.message : 'Unable to load pharmacy inventory');
+      }
+    }
+  };
   const save = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault(); if (!selected) return;
     const form = new FormData(event.currentTarget);
     try {
-      await api.updateAdminPharmacy(selected.pharmacy_id, { pharmacy_name: String(form.get('name')), license_number: String(form.get('license')), address: String(form.get('address')), latitude: Number(form.get('latitude')), longitude: Number(form.get('longitude')) });
+      await api.updateAdminPharmacy(selected.pharmacy_id, { pharmacy_name: String(form.get('name')), license_number: String(form.get('license')), address: String(form.get('address')), city: String(form.get('city')), state: String(form.get('state')), latitude: Number(form.get('latitude')), longitude: Number(form.get('longitude')) });
       setSelected(null); await load();
     } catch (e) { setError(e instanceof Error ? e.message : 'Unable to update pharmacy'); }
   };
@@ -158,16 +169,18 @@ export const PharmaciesPage: React.FC = () => {
     </div>
     {error && <div className="rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-700">{error}</div>}
     <div className="overflow-x-auto rounded-xl border bg-white"><table className="w-full text-left text-sm"><thead className="bg-slate-50"><tr>{['Pharmacy','Owner','Address','Verification','Status','Actions'].map(h => <th key={h} className="px-4 py-3">{h}</th>)}</tr></thead><tbody>
-      {rows.map(row => <tr key={row.pharmacy_id} className="border-t"><td className="px-4 py-3 font-semibold">{row.pharmacy_name}</td><td className="px-4 py-3">{row.owner_name}<br/><span className="text-slate-500">{row.email}</span></td><td className="max-w-xs px-4 py-3">{row.address}</td><td className="px-4 py-3"><StatusBadge value={row.verification_status}/></td><td className="px-4 py-3"><StatusBadge value={row.is_active ? 'ACTIVE' : 'INACTIVE'}/></td><td className="px-4 py-3"><div className="flex gap-1"><button title="View and edit" onClick={() => void open(row)} className="rounded p-2 hover:bg-slate-100"><Pencil size={16}/></button>{row.verification_status === 'PENDING' && <><button title="Approve" onClick={async () => { await api.verifyAdminPharmacy(row.pharmacy_id, true); await load(); }} className="rounded p-2 text-emerald-700 hover:bg-emerald-50"><CheckCircle2 size={16}/></button><button title="Reject" onClick={async () => { const remarks = window.prompt('Rejection remarks'); if (remarks?.trim()) { await api.verifyAdminPharmacy(row.pharmacy_id, false, remarks); await load(); } }} className="rounded p-2 text-red-700 hover:bg-red-50"><XCircle size={16}/></button></>}</div></td></tr>)}
+      {rows.map(row => <tr key={row.pharmacy_id} className="border-t"><td className="px-4 py-3 font-semibold">{row.pharmacy_name}</td><td className="px-4 py-3">{row.owner_name}<br/><span className="text-slate-500">{row.email}</span></td><td className="max-w-xs px-4 py-3">{row.address}<br/><span className="text-slate-500">{[row.city, row.state].filter(Boolean).join(', ') || 'Location unassigned'}</span></td><td className="px-4 py-3"><StatusBadge value={row.verification_status}/></td><td className="px-4 py-3"><StatusBadge value={row.is_active ? 'ACTIVE' : 'INACTIVE'}/></td><td className="px-4 py-3"><div className="flex gap-1"><button title="View and edit" onClick={() => void open(row)} className="rounded p-2 hover:bg-slate-100"><Pencil size={16}/></button>{row.verification_status === 'PENDING' && <><button title="Approve" onClick={async () => { await api.verifyAdminPharmacy(row.pharmacy_id, true); await load(); }} className="rounded p-2 text-emerald-700 hover:bg-emerald-50"><CheckCircle2 size={16}/></button><button title="Reject" onClick={async () => { const remarks = window.prompt('Rejection remarks'); if (remarks?.trim()) { await api.verifyAdminPharmacy(row.pharmacy_id, false, remarks); await load(); } }} className="rounded p-2 text-red-700 hover:bg-red-50"><XCircle size={16}/></button></>}</div></td></tr>)}
       {rows.length === 0 && <tr><td colSpan={6} className="p-8 text-center text-slate-500">No pharmacies found.</td></tr>}
     </tbody></table><Pager meta={meta} onPage={setPage}/></div>
     {selected && <Modal title={selected.pharmacy_name} onClose={() => setSelected(null)}><form onSubmit={save} className="grid gap-3 sm:grid-cols-2">
       <label className="text-sm font-medium">Pharmacy name<input name="name" defaultValue={selected.pharmacy_name} className="mt-1 w-full rounded-lg border p-2"/></label>
       <label className="text-sm font-medium">Licence number<input name="license" defaultValue={selected.license_number} className="mt-1 w-full rounded-lg border p-2"/></label>
       <label className="text-sm font-medium sm:col-span-2">Address<input name="address" defaultValue={selected.address} className="mt-1 w-full rounded-lg border p-2"/></label>
+      <label className="text-sm font-medium">City<input name="city" required minLength={2} defaultValue={selected.city || ''} readOnly={!isGlobalAdmin} className="mt-1 w-full rounded-lg border p-2 read-only:bg-slate-50"/></label>
+      <label className="text-sm font-medium">State<input name="state" required minLength={2} defaultValue={selected.state || ''} readOnly={!isGlobalAdmin} className="mt-1 w-full rounded-lg border p-2 read-only:bg-slate-50"/></label>
       <label className="text-sm font-medium">Latitude<input name="latitude" type="number" step="any" defaultValue={selected.latitude} className="mt-1 w-full rounded-lg border p-2"/></label>
       <label className="text-sm font-medium">Longitude<input name="longitude" type="number" step="any" defaultValue={selected.longitude} className="mt-1 w-full rounded-lg border p-2"/></label>
-      <div className="sm:col-span-2"><p className="mb-2 font-semibold">Inventory ({inventory.length} lines)</p><div className="max-h-40 overflow-y-auto rounded-lg border">{inventory.map(item => <div key={item.inventory_id} className="flex justify-between border-b px-3 py-2 text-sm"><span>{item.medicine_name} · {item.batch_number}</span><span>{item.stock_quantity} units</span></div>)}</div></div>
+      {isGlobalAdmin && <div className="sm:col-span-2"><p className="mb-2 font-semibold">Inventory ({inventory.length} lines)</p><div className="max-h-40 overflow-y-auto rounded-lg border">{inventory.map(item => <div key={item.inventory_id} className="flex justify-between border-b px-3 py-2 text-sm"><span>{item.medicine_name} · {item.batch_number}</span><span>{item.stock_quantity} units</span></div>)}</div></div>}
       <div className="sm:col-span-2 flex justify-end gap-2"><button type="button" onClick={async () => { await api.setAdminPharmacyStatus(selected.pharmacy_id, !selected.is_active); setSelected(null); await load(); }} className="rounded-lg border px-4 py-2">{selected.is_active ? 'Deactivate' : 'Activate'}</button><button className="rounded-lg bg-blue-700 px-4 py-2 text-white">Save changes</button></div>
     </form></Modal>}
   </div>;
@@ -192,6 +205,11 @@ export const UsersPage: React.FC = () => {
   const [error, setError] = useState('');
   const [selected, setSelected] = useState<AdminUser | null>(null);
   const [history, setHistory] = useState<{ prescriptions: AdminPrescription[]; orders: AdminOrder[] } | null>(null);
+  const [regionalAdmin, setRegionalAdmin] = useState<RegionalAdminAccount | null>(null);
+  const [regionalAdminError, setRegionalAdminError] = useState('');
+  const [creatingRegionalAdmin, setCreatingRegionalAdmin] = useState(false);
+  const [regionalAdminPassword, setRegionalAdminPassword] = useState('');
+  const [regionalAdminPasswordConfirmation, setRegionalAdminPasswordConfirmation] = useState('');
 
   const load = async () => {
     setLoading(true); setError('');
@@ -221,9 +239,75 @@ export const UsersPage: React.FC = () => {
       setSelected(null); await load();
     } catch (e) { setError(e instanceof Error ? e.message : 'Unable to update user'); }
   };
+  const createRegionalAdmin = async (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    const formElement = event.currentTarget;
+    const form = new FormData(formElement);
+    const password = String(form.get('regional-password'));
+    const confirmPassword = String(form.get('regional-confirm-password'));
+    setRegionalAdmin(null);
+    setRegionalAdminError('');
+    if (password !== confirmPassword) {
+      setRegionalAdminError('Passwords do not match. Re-enter the password confirmation.');
+      return;
+    }
+    setCreatingRegionalAdmin(true);
+    try {
+      const created = await api.createRegionalAdmin({
+        name: String(form.get('regional-name')),
+        email: String(form.get('regional-email')),
+        phone_number: String(form.get('regional-phone')),
+        city: String(form.get('regional-city')),
+        state: String(form.get('regional-state')),
+        password,
+        confirm_password: confirmPassword,
+      });
+      setRegionalAdmin(created);
+      formElement.reset();
+      setRegionalAdminPassword('');
+      setRegionalAdminPasswordConfirmation('');
+    } catch (e) {
+      setRegionalAdminError(e instanceof Error ? e.message : 'Unable to create regional administrator');
+    } finally {
+      setCreatingRegionalAdmin(false);
+    }
+  };
 
   return (
     <div className="space-y-4">
+      <section className="space-y-3 rounded-xl border border-slate-200 bg-white p-4">
+        <div>
+          <h2 className="text-lg font-bold text-slate-900">Create a regional administrator</h2>
+          <p className="mt-1 text-sm text-slate-600">They can review pharmacies and doctors assigned to one city and state. A temporary password is shown once.</p>
+        </div>
+        {regionalAdminError && <p role="alert" className="rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-700">{regionalAdminError}</p>}
+        <form onSubmit={createRegionalAdmin} className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+          <label className="text-sm font-medium">Name<input name="regional-name" required minLength={2} maxLength={100} className="mt-1 w-full rounded-lg border p-2"/></label>
+          <label className="text-sm font-medium">Email<input name="regional-email" required type="email" className="mt-1 w-full rounded-lg border p-2"/></label>
+          <label className="text-sm font-medium">Phone number<input name="regional-phone" required minLength={7} maxLength={20} className="mt-1 w-full rounded-lg border p-2"/></label>
+          <label className="text-sm font-medium">City<input name="regional-city" required minLength={2} maxLength={100} className="mt-1 w-full rounded-lg border p-2"/></label>
+          <label className="text-sm font-medium">State<input name="regional-state" required minLength={2} maxLength={100} className="mt-1 w-full rounded-lg border p-2"/></label>
+          <label className="text-sm font-medium">Password<input name="regional-password" type="password" autoComplete="new-password" required minLength={8} maxLength={64} value={regionalAdminPassword} onChange={(event) => setRegionalAdminPassword(event.target.value)} className="mt-1 w-full rounded-lg border p-2"/></label>
+          <label className="text-sm font-medium">Confirm password<input name="regional-confirm-password" type="password" autoComplete="new-password" required minLength={8} maxLength={64} value={regionalAdminPasswordConfirmation} onChange={(event) => setRegionalAdminPasswordConfirmation(event.target.value)} className="mt-1 w-full rounded-lg border p-2"/></label>
+          <div className="flex items-end">
+            <button type="submit" disabled={creatingRegionalAdmin || (regionalAdminPasswordConfirmation.length > 0 && regionalAdminPassword !== regionalAdminPasswordConfirmation)} className="w-full rounded-lg bg-blue-700 px-4 py-2 font-semibold text-white hover:bg-blue-800 disabled:cursor-wait disabled:opacity-60">
+              {creatingRegionalAdmin ? 'Creating…' : 'Create regional admin'}
+            </button>
+          </div>
+          {regionalAdminPasswordConfirmation && (
+            <p aria-live="polite" className={`self-center text-xs font-medium ${regionalAdminPassword === regionalAdminPasswordConfirmation ? 'text-emerald-700' : 'text-red-600'}`}>
+              {regionalAdminPassword === regionalAdminPasswordConfirmation ? 'Passwords match.' : 'Passwords do not match.'}
+            </p>
+          )}
+        </form>
+        {regionalAdmin && (
+          <div role="status" className="rounded-lg border border-emerald-200 bg-emerald-50 p-3 text-sm text-emerald-900">
+            <p className="font-semibold">{regionalAdmin.name} · {regionalAdmin.city}, {regionalAdmin.state}</p>
+            <p>{regionalAdmin.email}</p>
+            <p className="mt-1 text-xs">Account created. The password is stored as a secure hash and cannot be retrieved from the database.</p>
+          </div>
+        )}
+      </section>
       <div className="flex flex-wrap gap-3 rounded-xl border bg-white p-3">
         <div className="relative min-w-64 flex-1"><Search className="absolute left-3 top-2.5 text-slate-400" size={17}/><input className="w-full rounded-lg border py-2 pl-9 pr-3" value={search} onChange={e => { setSearch(e.target.value); setPage(1); }} placeholder="Search name, email or ID"/></div>
         <select className="rounded-lg border px-3" value={role} onChange={e => { setPage(1); setRole(e.target.value); }}><option value="">All roles</option><option>PATIENT</option><option>DOCTOR</option><option>PHARMACY</option><option>ADMIN</option></select>
@@ -255,7 +339,7 @@ export const UsersPage: React.FC = () => {
   );
 };
 
-export const DoctorsPage: React.FC = () => {
+export const DoctorsPage: React.FC<{ isGlobalAdmin?: boolean }> = ({ isGlobalAdmin = true }) => {
   const [rows, setRows] = useState<AdminDoctor[]>([]);
   const [meta, setMeta] = useState<PaginatedMeta | null>(null);
   const [search, setSearch] = useState('');
@@ -270,12 +354,22 @@ export const DoctorsPage: React.FC = () => {
     catch (e) { setError(e instanceof Error ? e.message : 'Unable to load doctors'); }
   };
   useEffect(() => { void load(); }, [search, page, verification, status]);
-  const open = async (row: AdminDoctor) => { setSelected(row); setHistory((await api.getAdminDoctorPrescriptions(row.doctor_id, 1, 5)).results); };
+  const open = async (row: AdminDoctor) => {
+    setSelected(row);
+    setHistory([]);
+    if (isGlobalAdmin) {
+      try {
+        setHistory((await api.getAdminDoctorPrescriptions(row.doctor_id, 1, 5)).results);
+      } catch (e) {
+        setError(e instanceof Error ? e.message : 'Unable to load doctor history');
+      }
+    }
+  };
   const save = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault(); if (!selected) return;
     const form = new FormData(event.currentTarget);
     try {
-      await api.updateAdminDoctor(selected.doctor_id, { name: String(form.get('name')), specialization: String(form.get('specialization')), license_number: String(form.get('license')), hospital_name: String(form.get('hospital')), hospital_address: String(form.get('hospital_address')) });
+      await api.updateAdminDoctor(selected.doctor_id, { name: String(form.get('name')), specialization: String(form.get('specialization')), license_number: String(form.get('license')), hospital_name: String(form.get('hospital')), hospital_address: String(form.get('hospital_address')), hospital_city: String(form.get('hospital_city')), hospital_state: String(form.get('hospital_state')) });
       setSelected(null); await load();
     } catch (e) { setError(e instanceof Error ? e.message : 'Unable to update doctor'); }
   };
@@ -287,7 +381,7 @@ export const DoctorsPage: React.FC = () => {
     </div>
     {error && <div className="rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-700">{error}</div>}
     <div className="overflow-x-auto rounded-xl border bg-white"><table className="w-full text-left text-sm"><thead className="bg-slate-50"><tr>{['Doctor','Specialization','Hospital','Licence','Verification','Status','Actions'].map(h => <th key={h} className="px-4 py-3">{h}</th>)}</tr></thead><tbody>
-      {rows.map(row => <tr key={row.doctor_id} className="border-t"><td className="px-4 py-3 font-semibold">{row.name}<br/><span className="text-slate-500">{row.email}</span></td><td className="px-4 py-3">{row.specialization}</td><td className="px-4 py-3">{row.hospital_name}</td><td className="px-4 py-3">{row.license_number}</td><td className="px-4 py-3"><StatusBadge value={row.verification_status}/></td><td className="px-4 py-3"><StatusBadge value={row.is_active ? 'ACTIVE' : 'INACTIVE'}/></td><td className="px-4 py-3"><div className="flex gap-1"><button title="View and edit" onClick={() => void open(row)} className="rounded p-2 hover:bg-slate-100"><Pencil size={16}/></button>{row.verification_status === 'PENDING' && <><button title="Approve" onClick={async () => { await api.verifyAdminDoctor(row.doctor_id, true); await load(); }} className="rounded p-2 text-emerald-700 hover:bg-emerald-50"><CheckCircle2 size={16}/></button><button title="Reject" onClick={async () => { const remarks = window.prompt('Rejection remarks'); if (remarks?.trim()) { await api.verifyAdminDoctor(row.doctor_id, false, remarks); await load(); } }} className="rounded p-2 text-red-700 hover:bg-red-50"><XCircle size={16}/></button></>}</div></td></tr>)}
+      {rows.map(row => <tr key={row.doctor_id} className="border-t"><td className="px-4 py-3 font-semibold">{row.name}<br/><span className="text-slate-500">{row.email}</span></td><td className="px-4 py-3">{row.specialization}</td><td className="px-4 py-3">{row.hospital_name}<br/><span className="text-slate-500">{[row.hospital_city, row.hospital_state].filter(Boolean).join(', ') || 'Location unassigned'}</span></td><td className="px-4 py-3">{row.license_number}</td><td className="px-4 py-3"><StatusBadge value={row.verification_status}/></td><td className="px-4 py-3"><StatusBadge value={row.is_active ? 'ACTIVE' : 'INACTIVE'}/></td><td className="px-4 py-3"><div className="flex gap-1"><button title="View and edit" onClick={() => void open(row)} className="rounded p-2 hover:bg-slate-100"><Pencil size={16}/></button>{row.verification_status === 'PENDING' && <><button title="Approve" onClick={async () => { await api.verifyAdminDoctor(row.doctor_id, true); await load(); }} className="rounded p-2 text-emerald-700 hover:bg-emerald-50"><CheckCircle2 size={16}/></button><button title="Reject" onClick={async () => { const remarks = window.prompt('Rejection remarks'); if (remarks?.trim()) { await api.verifyAdminDoctor(row.doctor_id, false, remarks); await load(); } }} className="rounded p-2 text-red-700 hover:bg-red-50"><XCircle size={16}/></button></>}</div></td></tr>)}
       {rows.length === 0 && <tr><td colSpan={7} className="p-8 text-center text-slate-500">No doctors found.</td></tr>}
     </tbody></table><Pager meta={meta} onPage={setPage}/></div>
     {selected && <Modal title={`Dr. ${selected.name}`} onClose={() => setSelected(null)}><form onSubmit={save} className="grid gap-3 sm:grid-cols-2">
@@ -296,7 +390,9 @@ export const DoctorsPage: React.FC = () => {
       <label className="text-sm font-medium">Licence number<input name="license" defaultValue={selected.license_number} className="mt-1 w-full rounded-lg border p-2"/></label>
       <label className="text-sm font-medium">Hospital<input name="hospital" defaultValue={selected.hospital_name} className="mt-1 w-full rounded-lg border p-2"/></label>
       <label className="text-sm font-medium sm:col-span-2">Hospital address<input name="hospital_address" defaultValue={selected.hospital_address} className="mt-1 w-full rounded-lg border p-2"/></label>
-      <div className="sm:col-span-2 rounded-lg bg-slate-50 p-3"><p className="font-semibold">Prescription review history</p><p className="text-sm text-slate-600">{history.length} recent reviewed prescriptions</p></div>
+      <label className="text-sm font-medium">Hospital city<input name="hospital_city" required minLength={2} defaultValue={selected.hospital_city || ''} readOnly={!isGlobalAdmin} className="mt-1 w-full rounded-lg border p-2 read-only:bg-slate-50"/></label>
+      <label className="text-sm font-medium">Hospital state<input name="hospital_state" required minLength={2} defaultValue={selected.hospital_state || ''} readOnly={!isGlobalAdmin} className="mt-1 w-full rounded-lg border p-2 read-only:bg-slate-50"/></label>
+      {isGlobalAdmin && <div className="sm:col-span-2 rounded-lg bg-slate-50 p-3"><p className="font-semibold">Prescription review history</p><p className="text-sm text-slate-600">{history.length} recent reviewed prescriptions</p></div>}
       <div className="sm:col-span-2 flex justify-end gap-2"><button type="button" onClick={async () => { await api.setAdminDoctorStatus(selected.doctor_id, !selected.is_active); setSelected(null); await load(); }} className="rounded-lg border px-4 py-2">{selected.is_active ? 'Deactivate' : 'Activate'}</button><button className="rounded-lg bg-blue-700 px-4 py-2 text-white">Save changes</button></div>
     </form></Modal>}
   </div>;
