@@ -10,6 +10,7 @@ class InventoryUpsertItemRequest(BaseModel):
     stock_quantity: int = Field(..., ge=0, description="Available stock units")
     unit_price: Decimal = Field(..., ge=0, description="Selling price per unit", examples=["15.50"])
     expiry_date: date | None = Field(default=None, description="Batch expiry date")
+    reorder_threshold: int | None = Field(default=None, ge=0, description="Low-stock alert threshold")
 
 
 class InventoryUpsertRequest(BaseModel):
@@ -37,9 +38,36 @@ class InventoryItemResponse(BaseModel):
     updated_at: datetime = Field(..., description="Last stock update timestamp")
 
 
+class PharmacyMedicineCatalogItem(BaseModel):
+    medicine_id: int = Field(..., description="Unique medicine identifier")
+    brand_name: str = Field(..., description="Commercial brand name")
+    generic_name: str = Field(..., description="Chemical generic name")
+    formulation_strength: str | None = Field(default=None, description="Medicine formulation and strength")
+
+
 class InventoryUpsertResponse(BaseModel):
     message: str = Field(..., description="Status summary message")
     updated_items: list[InventoryItemResponse] = Field(
         default_factory=list,
         description="List of upserted inventory records",
     )
+
+
+class InventoryImportMedicineProposal(BaseModel):
+    brand_name: str
+    generic_name: str
+    formulation_strength: str | None = None
+    category: str
+    is_scheduled_drug: bool
+
+
+class InventoryImportResponse(BaseModel):
+    imported_count: int = Field(..., description="Number of imported file rows")
+    created_count: int = Field(..., description="Number of new inventory batches")
+    updated_count: int = Field(..., description="Number of existing batches updated")
+    requires_confirmation: bool = Field(default=False, description="Whether new catalog medicines need owner approval")
+    new_medicines: list[InventoryImportMedicineProposal] = Field(
+        default_factory=list,
+        description="Medicine catalog entries awaiting owner approval",
+    )
+    message: str = Field(..., description="Import summary")

@@ -105,6 +105,21 @@ export interface InventoryItem {
   expiry_date: string;
 }
 
+export interface PharmacyCatalogMedicine {
+  medicine_id: number;
+  brand_name: string;
+  generic_name: string;
+  formulation_strength: string | null;
+}
+
+export interface InventoryImportMedicineProposal {
+  brand_name: string;
+  generic_name: string;
+  formulation_strength: string | null;
+  category: string;
+  is_scheduled_drug: boolean;
+}
+
 export interface CartItem {
   medicine_id: number;
   brand_name: string;

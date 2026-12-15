@@ -1,6 +1,6 @@
 from datetime import date, datetime, timedelta, timezone
-from fastapi import APIRouter, Depends, HTTPException, Query, status
-from sqlalchemy import func, select
+from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, UploadFile, status
+from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session, selectinload
 
 from app.core.security import require_role
@@ -12,8 +12,16 @@ from app.schemas.advanced_schema import PharmacyAlertsResponse, StockAlertItem
 from app.schemas.order_schema import OrderItemResponse, OrderPaginationResponse, OrderResponse, OrderStatusUpdateRequest
 from app.schemas.pharmacy_schema import (
     InventoryItemResponse,
+    InventoryImportResponse,
+    InventoryImportMedicineProposal,
     InventoryUpsertRequest,
     InventoryUpsertResponse,
+    PharmacyMedicineCatalogItem,
+)
+from app.services.inventory_import import (
+    MAX_IMPORT_BYTES,
+    InventoryImportRow,
+    parse_inventory_file,
 )
 from app.services.order_inventory import apply_reserved_inventory_deltas
 
@@ -65,6 +73,40 @@ def get_inventory(
             updated_at=item.updated_at,
         )
         for item in items
+    ]
+
+
+@router.get(
+    "/inventory/medicines",
+    response_model=list[PharmacyMedicineCatalogItem],
+    status_code=status.HTTP_200_OK,
+    summary="Search the medicine catalog for the logged-in pharmacy",
+)
+def search_inventory_medicines(
+    query: str = Query(default="", max_length=150),
+    limit: int = Query(default=50, ge=1, le=100),
+    current_user: User = Depends(require_role(["PHARMACY"])),
+    db: Session = Depends(get_db),
+) -> list[PharmacyMedicineCatalogItem]:
+    _get_pharmacy_profile(current_user, db)
+    stmt = select(Medicine)
+    if query.strip():
+        search_pattern = f"%{query.strip()}%"
+        stmt = stmt.where(
+            Medicine.brand_name.ilike(search_pattern)
+            | Medicine.generic_name.ilike(search_pattern)
+        )
+    medicines = db.execute(
+        stmt.order_by(Medicine.brand_name, Medicine.medicine_id).limit(limit)
+    ).scalars()
+    return [
+        PharmacyMedicineCatalogItem(
+            medicine_id=medicine.medicine_id,
+            brand_name=medicine.brand_name,
+            generic_name=medicine.generic_name,
+            formulation_strength=medicine.formulation_strength,
+        )
+        for medicine in medicines
     ]
 
 
@@ -206,6 +248,8 @@ def upsert_inventory(
             existing_inv.unit_price = item.unit_price
             if "expiry_date" in item.model_fields_set:
                 existing_inv.expiry_date = item.expiry_date
+            if item.reorder_threshold is not None:
+                existing_inv.reorder_threshold = item.reorder_threshold
             existing_inv.updated_at = now
             upserted_records.append(existing_inv)
         else:
@@ -216,6 +260,9 @@ def upsert_inventory(
                 stock_quantity=item.stock_quantity,
                 unit_price=item.unit_price,
                 expiry_date=item.expiry_date,
+                reorder_threshold=(
+                    item.reorder_threshold if item.reorder_threshold is not None else 10
+                ),
                 updated_at=now,
             )
             db.add(new_inv)
@@ -244,6 +291,233 @@ def upsert_inventory(
             )
             for inv in upserted_records
         ],
+    )
+
+
+@router.post(
+    "/inventory/import",
+    response_model=InventoryImportResponse,
+    status_code=status.HTTP_200_OK,
+    summary="Import inventory updates from a CSV or XLSX file",
+)
+def import_inventory(
+    file: UploadFile = File(...),
+    confirm_new_medicines: bool = Form(default=False),
+    current_user: User = Depends(require_role(["PHARMACY"])),
+    db: Session = Depends(get_db),
+) -> InventoryImportResponse:
+    pharmacy = _get_pharmacy_profile(current_user, db)
+    filename = file.filename or ""
+    try:
+        rows = parse_inventory_file(filename, file.file.read(MAX_IMPORT_BYTES + 1))
+    except ValueError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail=str(exc),
+        ) from exc
+
+    medicines = db.scalars(select(Medicine)).all()
+    catalog: dict[str, list[Medicine]] = {}
+    for medicine in medicines:
+        for name in (medicine.brand_name, medicine.generic_name):
+            catalog.setdefault(name.strip().casefold(), []).append(medicine)
+
+    prepared: list[tuple[InventoryImportRow, Medicine | None, tuple[str, ...]]] = []
+    proposed_medicines: dict[tuple[str, ...], dict[str, object]] = {}
+    seen_batches: set[tuple[str, ...]] = set()
+    row_errors: list[str] = []
+    for row in rows:
+        medicine = None
+        is_ambiguous = False
+        search_names = [row.medicine_name]
+        if row.generic_name and row.generic_name.casefold() != row.medicine_name.casefold():
+            search_names.append(row.generic_name)
+        for search_name in search_names:
+            matches = list({
+                candidate.medicine_id: candidate
+                for candidate in catalog.get(search_name.strip().casefold(), [])
+            }.values())
+            if row.strength:
+                matches = [
+                    candidate for candidate in matches
+                    if (candidate.formulation_strength or "").strip().casefold() == row.strength.strip().casefold()
+                ]
+            if len(matches) == 1:
+                medicine = matches[0]
+                break
+            if len(matches) > 1:
+                is_ambiguous = True
+
+        if medicine is not None:
+            identity = ("catalog", str(medicine.medicine_id))
+        elif is_ambiguous:
+            row_errors.append(
+                f"Row {row.row_number}: medicine match is ambiguous; include its strength."
+            )
+            continue
+        else:
+            if not row.generic_name or not row.category or row.is_scheduled_drug is None:
+                row_errors.append(
+                    f"Row {row.row_number}: {row.medicine_name} is not in the catalog and "
+                    "needs generic_name, therapeutic_class, and rx_required before it can be added."
+                )
+                continue
+            identity = (
+                "new",
+                row.medicine_name.strip().casefold(),
+                row.generic_name.strip().casefold(),
+                (row.strength or "").strip().casefold(),
+            )
+            proposal = {
+                "brand_name": row.medicine_name,
+                "generic_name": row.generic_name,
+                "formulation_strength": row.strength,
+                "category": row.category,
+                "is_scheduled_drug": row.is_scheduled_drug,
+            }
+            existing_proposal = proposed_medicines.get(identity[1:])
+            if existing_proposal is not None and existing_proposal != proposal:
+                row_errors.append(
+                    f"Row {row.row_number}: catalog details conflict with another row for {row.medicine_name}."
+                )
+                continue
+            proposed_medicines[identity[1:]] = proposal
+
+        batch_key = identity + (row.batch_number.strip().casefold(),)
+        if batch_key in seen_batches:
+            row_errors.append(f"Row {row.row_number}: duplicate medicine and batch in the uploaded file.")
+            continue
+        seen_batches.add(batch_key)
+        prepared.append((row, medicine, identity))
+
+    if row_errors:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail="; ".join(row_errors[:20]),
+        )
+
+    medicine_ids = {
+        medicine.medicine_id
+        for _, medicine, _ in prepared
+        if medicine is not None
+    }
+    existing_rows = (
+        db.scalars(
+            select(PharmacyInventory).where(
+                PharmacyInventory.pharmacy_id == pharmacy.pharmacy_id,
+                PharmacyInventory.medicine_id.in_(medicine_ids),
+            )
+        ).all()
+        if medicine_ids
+        else []
+    )
+    existing_by_batch = {
+        (item.medicine_id, item.batch_number): item
+        for item in existing_rows
+    }
+
+    row_errors = []
+    for row, medicine, _ in prepared:
+        existing = (
+            existing_by_batch.get((medicine.medicine_id, row.batch_number.strip()))
+            if medicine is not None
+            else None
+        )
+        if existing is None and (row.stock_quantity is None or row.unit_price is None):
+            row_errors.append(
+                f"Row {row.row_number}: new batches require stock_quantity and unit_price."
+            )
+        elif existing is not None and (
+            row.stock_quantity is None
+            and row.unit_price is None
+            and row.expiry_date is None
+            and row.reorder_threshold is None
+        ):
+            row_errors.append(f"Row {row.row_number}: no inventory fields were provided to update.")
+    if row_errors:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail="; ".join(row_errors[:20]),
+        )
+
+    if proposed_medicines and not confirm_new_medicines:
+        return InventoryImportResponse(
+            imported_count=0,
+            created_count=0,
+            updated_count=0,
+            requires_confirmation=True,
+            new_medicines=[
+                InventoryImportMedicineProposal(**proposal)
+                for proposal in proposed_medicines.values()
+            ],
+            message=(
+                f"{len(proposed_medicines)} medicine(s) are missing from the shared catalog. "
+                "Review and accept or decline before importing."
+            ),
+        )
+
+    created_medicines: dict[tuple[str, ...], Medicine] = {}
+    if confirm_new_medicines:
+        for identity, proposal in proposed_medicines.items():
+            medicine = Medicine(
+                brand_name=str(proposal["brand_name"]),
+                generic_name=str(proposal["generic_name"]),
+                category=str(proposal["category"]),
+                is_scheduled_drug=int(bool(proposal["is_scheduled_drug"])),
+                formulation_strength=(
+                    str(proposal["formulation_strength"])
+                    if proposal["formulation_strength"] is not None
+                    else None
+                ),
+            )
+            db.add(medicine)
+            created_medicines[identity] = medicine
+        if created_medicines:
+            db.flush()
+
+    now = datetime.now(timezone.utc)
+    created_count = 0
+    updated_count = 0
+    for row, medicine, identity in prepared:
+        if medicine is None:
+            medicine = created_medicines[identity[1:]]
+        key = (medicine.medicine_id, row.batch_number.strip())
+        inventory = existing_by_batch.get(key)
+        if inventory is None:
+            assert row.stock_quantity is not None
+            assert row.unit_price is not None
+            inventory = PharmacyInventory(
+                pharmacy_id=pharmacy.pharmacy_id,
+                medicine_id=medicine.medicine_id,
+                batch_number=row.batch_number.strip(),
+                stock_quantity=row.stock_quantity,
+                unit_price=row.unit_price,
+                expiry_date=row.expiry_date,
+                reorder_threshold=row.reorder_threshold if row.reorder_threshold is not None else 10,
+                updated_at=now,
+            )
+            db.add(inventory)
+            existing_by_batch[key] = inventory
+            created_count += 1
+        else:
+            if row.stock_quantity is not None:
+                inventory.stock_quantity = row.stock_quantity
+            if row.unit_price is not None:
+                inventory.unit_price = row.unit_price
+            if row.expiry_date is not None:
+                inventory.expiry_date = row.expiry_date
+            if row.reorder_threshold is not None:
+                inventory.reorder_threshold = row.reorder_threshold
+            inventory.updated_at = now
+            updated_count += 1
+
+    db.commit()
+    return InventoryImportResponse(
+        imported_count=len(prepared),
+        created_count=created_count,
+        updated_count=updated_count,
+        requires_confirmation=False,
+        message=f"Imported {len(prepared)} inventory row(s): {created_count} added, {updated_count} updated.",
     )
 
 

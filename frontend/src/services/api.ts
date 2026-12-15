@@ -2,9 +2,11 @@ import {
   AuthResponse,
   DeliveryAddress,
   InventoryItem,
+  InventoryImportMedicineProposal,
   MedicineResult,
   OrderRecord,
   OrderAvailableMedicine,
+  PharmacyCatalogMedicine,
   PatientAddress,
   PatientProfile,
   PatientOrderUpdate,
@@ -412,18 +414,42 @@ export const api = {
     return data.map(toInventoryItem);
   },
 
+  searchPharmacyMedicineCatalog(query = ''): Promise<PharmacyCatalogMedicine[]> {
+    const search = new URLSearchParams({ limit: '50' });
+    if (query.trim()) search.set('query', query.trim());
+    return request<PharmacyCatalogMedicine[]>(`/pharmacies/inventory/medicines?${search}`);
+  },
+
+  importInventory(file: File, confirmNewMedicines = false): Promise<{
+    imported_count: number;
+    created_count: number;
+    updated_count: number;
+    requires_confirmation: boolean;
+    new_medicines: InventoryImportMedicineProposal[];
+    message: string;
+  }> {
+    const formData = new FormData();
+    formData.append('file', file);
+    formData.append('confirm_new_medicines', String(confirmNewMedicines));
+    return request('/pharmacies/inventory/import', {
+      method: 'POST',
+      body: formData,
+    });
+  },
+
   async getInventoryAlerts(): Promise<StockAlert[]> {
     const data = await request<{ alerts: StockAlert[] }>('/pharmacies/inventory/alerts');
     return data.alerts;
   },
 
   async updateInventory(item: {
-    inventory_id: number;
+    inventory_id?: number;
     medicine_id: number;
     stock_quantity: number;
     batch_number: string;
     unit_price: number;
     expiry_date: string | null;
+    reorder_threshold?: number;
   }): Promise<InventoryItem> {
     const data = await request<{ updated_items: InventoryApiItem[] }>('/pharmacies/inventory', {
       method: 'PUT',

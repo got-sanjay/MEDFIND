@@ -1,13 +1,40 @@
 import React, { useEffect, useState } from 'react';
 import { api } from '../services/api';
-import { InventoryItem, OrderRecord, StockAlert } from '../types';
-import { AlertTriangle, Boxes, Check, Clock3, PackageCheck, RefreshCw, TrendingUp } from 'lucide-react';
+import {
+  InventoryImportMedicineProposal,
+  InventoryItem,
+  OrderRecord,
+  PharmacyCatalogMedicine,
+  StockAlert,
+} from '../types';
+import {
+  AlertTriangle,
+  Boxes,
+  Check,
+  Clock3,
+  FileDown,
+  PackageCheck,
+  Plus,
+  RefreshCw,
+  TrendingUp,
+  Upload,
+} from 'lucide-react';
 
 interface PharmacyInventoryDeskProps {
   view: 'INVENTORY' | 'SALES';
 }
 
 const formatDate = (value: string | null) => value ? new Date(value).toLocaleDateString() : 'Not set';
+
+const downloadInventoryTemplate = () => {
+  const contents = '\uFEFFmedicine_name,strength,batch_number,stock_quantity,unit_price,expiry_date\r\n';
+  const url = URL.createObjectURL(new Blob([contents], { type: 'text/csv;charset=utf-8' }));
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = 'pharmacy-inventory-template.csv';
+  link.click();
+  URL.revokeObjectURL(url);
+};
 
 export const PharmacyInventoryDesk: React.FC<PharmacyInventoryDeskProps> = ({ view }) => {
   const [alerts, setAlerts] = useState<StockAlert[]>([]);
@@ -16,11 +43,20 @@ export const PharmacyInventoryDesk: React.FC<PharmacyInventoryDeskProps> = ({ vi
   const [loading, setLoading] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [editItem, setEditItem] = useState<InventoryItem | null>(null);
+  const [isAddingInventory, setIsAddingInventory] = useState(false);
+  const [medicineSearch, setMedicineSearch] = useState('');
+  const [catalogMedicines, setCatalogMedicines] = useState<PharmacyCatalogMedicine[]>([]);
+  const [selectedMedicine, setSelectedMedicine] = useState<PharmacyCatalogMedicine | null>(null);
+  const [pendingImport, setPendingImport] = useState<{
+    file: File;
+    medicines: InventoryImportMedicineProposal[];
+  } | null>(null);
   const [saveMessage, setSaveMessage] = useState<string | null>(null);
   const [formStock, setFormStock] = useState(0);
   const [formBatch, setFormBatch] = useState('');
   const [formPrice, setFormPrice] = useState(0);
   const [formExpiry, setFormExpiry] = useState('');
+  const [formReorderThreshold, setFormReorderThreshold] = useState(10);
 
   const loadData = async () => {
     setLoading(true);
@@ -49,32 +85,74 @@ export const PharmacyInventoryDesk: React.FC<PharmacyInventoryDeskProps> = ({ vi
     loadData();
   }, [view]);
 
+  useEffect(() => {
+    if (!isAddingInventory) return;
+    let active = true;
+    const timeoutId = window.setTimeout(() => {
+      api.searchPharmacyMedicineCatalog(medicineSearch)
+        .then((medicines) => {
+          if (active) setCatalogMedicines(medicines);
+        })
+        .catch((error) => {
+          if (active) {
+            setErrorMessage(error instanceof Error ? error.message : 'Could not load the medicine catalog.');
+          }
+        });
+    }, 250);
+    return () => {
+      active = false;
+      window.clearTimeout(timeoutId);
+    };
+  }, [isAddingInventory, medicineSearch]);
+
   const openEdit = (item: InventoryItem) => {
     setEditItem(item);
+    setIsAddingInventory(false);
     setFormStock(item.stock_quantity);
     setFormBatch(item.batch_number);
     setFormPrice(item.unit_price);
     setFormExpiry(item.expiry_date);
+    setFormReorderThreshold(item.reorder_threshold);
     setSaveMessage(null);
+  };
+
+  const openAdd = () => {
+    setEditItem(null);
+    setSelectedMedicine(null);
+    setMedicineSearch('');
+    setFormStock(0);
+    setFormBatch('');
+    setFormPrice(0);
+    setFormExpiry('');
+    setFormReorderThreshold(10);
+    setSaveMessage(null);
+    setErrorMessage(null);
+    setIsAddingInventory(true);
   };
 
   const saveInventory = async (event: React.FormEvent) => {
     event.preventDefault();
-    if (!editItem) return;
+    const medicineId = editItem?.medicine_id ?? selectedMedicine?.medicine_id;
+    if (medicineId === undefined) return;
     setLoading(true);
     setErrorMessage(null);
     try {
       const updated = await api.updateInventory({
-        inventory_id: editItem.inventory_id,
-        medicine_id: editItem.medicine_id,
+        ...(editItem ? { inventory_id: editItem.inventory_id } : {}),
+        medicine_id: medicineId,
         stock_quantity: formStock,
         batch_number: formBatch.trim(),
         unit_price: formPrice,
         expiry_date: formExpiry || null,
+        reorder_threshold: formReorderThreshold,
       });
-      setInventory((current) => current.map((item) => item.inventory_id === updated.inventory_id ? updated : item));
+      setInventory((current) => editItem
+        ? current.map((item) => item.inventory_id === updated.inventory_id ? updated : item)
+        : [...current, updated]);
       setSaveMessage(`${updated.brand_name} was saved to your pharmacy inventory.`);
       setEditItem(null);
+      setIsAddingInventory(false);
+      setSelectedMedicine(null);
       try {
         setAlerts(await api.getInventoryAlerts());
       } catch (error) {
@@ -89,6 +167,57 @@ export const PharmacyInventoryDesk: React.FC<PharmacyInventoryDeskProps> = ({ vi
     } finally {
       setLoading(false);
     }
+  };
+
+  const submitInventoryImport = async (file: File, confirmNewMedicines: boolean) => {
+    setLoading(true);
+    setErrorMessage(null);
+    setSaveMessage(null);
+    try {
+      const result = await api.importInventory(file, confirmNewMedicines);
+      if (result.requires_confirmation) {
+        setPendingImport({ file, medicines: result.new_medicines });
+        return;
+      }
+      setPendingImport(null);
+      setSaveMessage(result.message);
+      try {
+        const [items, stockAlerts] = await Promise.all([
+          api.getInventory(),
+          api.getInventoryAlerts(),
+        ]);
+        setInventory(items);
+        setAlerts(stockAlerts);
+      } catch (error) {
+        setErrorMessage(
+          `Import completed, but inventory could not be refreshed: ${
+            error instanceof Error ? error.message : 'backend request failed'
+          }`
+        );
+      }
+    } catch (error) {
+      setErrorMessage(error instanceof Error ? error.message : 'Could not import this inventory file.');
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const importInventoryFile = async (event: React.ChangeEvent<HTMLInputElement>) => {
+    const input = event.currentTarget;
+    const file = input.files?.[0];
+    if (!file) return;
+    await submitInventoryImport(file, false);
+    input.value = '';
+  };
+
+  const confirmPendingImport = () => {
+    if (pendingImport) void submitInventoryImport(pendingImport.file, true);
+  };
+
+  const declinePendingImport = () => {
+    setPendingImport(null);
+    setErrorMessage(null);
+    setSaveMessage('Import canceled. No catalog or inventory changes were made.');
   };
 
   const updateOrder = async (
@@ -205,14 +334,46 @@ export const PharmacyInventoryDesk: React.FC<PharmacyInventoryDeskProps> = ({ vi
           )}
 
           <section className="overflow-hidden rounded-2xl border border-slate-200 bg-white">
-            <div className="border-b border-slate-100 px-5 py-4">
-              <h2 className="font-semibold text-slate-900">Current inventory</h2>
-              <p className="mt-1 text-sm text-slate-600">Changes are saved to the backend pharmacy inventory.</p>
+            <div className="flex flex-col gap-3 border-b border-slate-100 px-5 py-4 sm:flex-row sm:items-center sm:justify-between">
+              <div>
+                <h2 className="font-semibold text-slate-900">Current inventory</h2>
+                <p className="mt-1 text-sm text-slate-600">
+                  Update batches manually or import CSV/XLSX, including the medicine inventory dataset. Blank cells leave existing values unchanged; new catalog medicines require your approval.
+                </p>
+              </div>
+              <div className="flex flex-wrap gap-2">
+                <button
+                  type="button"
+                  onClick={downloadInventoryTemplate}
+                  className="inline-flex items-center justify-center gap-2 rounded-xl border border-slate-200 px-3 py-2.5 text-sm font-medium text-slate-700 hover:bg-slate-50"
+                >
+                  <FileDown className="h-4 w-4" /> Template
+                </button>
+                <label className={`inline-flex cursor-pointer items-center justify-center gap-2 rounded-xl border border-slate-200 px-3 py-2.5 text-sm font-medium text-slate-700 hover:bg-slate-50 ${loading ? 'pointer-events-none opacity-60' : ''}`}>
+                  <Upload className="h-4 w-4" /> Import file
+                  <input
+                    type="file"
+                    accept=".csv,.xlsx"
+                    onChange={importInventoryFile}
+                    disabled={loading}
+                    className="sr-only"
+                  />
+                </label>
+                <button
+                  type="button"
+                  onClick={openAdd}
+                  className="inline-flex items-center justify-center gap-2 rounded-xl bg-brand-700 px-4 py-2.5 text-sm font-medium text-white hover:bg-brand-800"
+                >
+                  <Plus className="h-4 w-4" /> Add inventory
+                </button>
+              </div>
             </div>
             {loading && inventory.length === 0 ? (
               <p className="p-6 text-sm text-slate-500">Loading inventory…</p>
             ) : inventory.length === 0 ? (
-              <p className="p-6 text-sm text-slate-500">No inventory records were found for this pharmacy account.</p>
+              <div className="p-6">
+                <p className="text-sm text-slate-500">No inventory records yet. Add the first medicine batch to start listing stock.</p>
+              </div>
             ) : (
               <div className="overflow-x-auto">
                 <table className="w-full min-w-[720px] text-left text-sm">
@@ -357,13 +518,56 @@ export const PharmacyInventoryDesk: React.FC<PharmacyInventoryDeskProps> = ({ vi
         </>
       )}
 
-      {editItem && (
+      {(editItem || isAddingInventory) && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/30 p-4">
           <form onSubmit={saveInventory} className="w-full max-w-md space-y-4 rounded-2xl bg-white p-6 shadow-xl">
             <div>
-              <h2 className="text-lg font-semibold text-slate-900">Edit inventory</h2>
-              <p className="mt-1 text-sm text-slate-600">{editItem.brand_name}</p>
+              <h2 className="text-lg font-semibold text-slate-900">{isAddingInventory ? 'Add inventory' : 'Edit inventory'}</h2>
+              <p className="mt-1 text-sm text-slate-600">
+                {isAddingInventory
+                  ? 'Choose a medicine from the catalog and enter its batch details.'
+                  : editItem?.brand_name}
+              </p>
             </div>
+            {isAddingInventory && (
+              <div className="space-y-2">
+                <label htmlFor="medicine-search" className="block text-sm text-slate-700">Search medicine catalog</label>
+                <input
+                  id="medicine-search"
+                  type="search"
+                  value={medicineSearch}
+                  onChange={(event) => setMedicineSearch(event.target.value)}
+                  placeholder="Brand or generic name"
+                  className="w-full rounded-lg border border-slate-200 px-3 py-2"
+                />
+                <div className="max-h-40 overflow-y-auto rounded-lg border border-slate-200">
+                  {catalogMedicines.length ? catalogMedicines.map((medicine) => (
+                    <button
+                      type="button"
+                      key={medicine.medicine_id}
+                      onClick={() => setSelectedMedicine(medicine)}
+                      className={`block w-full border-b border-slate-100 px-3 py-2 text-left text-sm last:border-b-0 hover:bg-slate-50 ${
+                        selectedMedicine?.medicine_id === medicine.medicine_id ? 'bg-brand-50' : ''
+                      }`}
+                    >
+                      <span className="block font-medium text-slate-900">{medicine.brand_name}</span>
+                      <span className="text-xs text-slate-500">
+                        {medicine.generic_name}
+                        {medicine.formulation_strength ? ` · ${medicine.formulation_strength}` : ''}
+                      </span>
+                    </button>
+                  )) : (
+                    <p className="px-3 py-2 text-sm text-slate-500">No matching medicines found.</p>
+                  )}
+                </div>
+                {selectedMedicine && (
+                  <p className="text-sm font-medium text-brand-800">
+                    Selected: {selectedMedicine.brand_name}
+                    {selectedMedicine.formulation_strength ? ` · ${selectedMedicine.formulation_strength}` : ''}
+                  </p>
+                )}
+              </div>
+            )}
             <label className="block text-sm text-slate-700">
               Stock quantity
               <input type="number" min="0" required value={formStock} onChange={(event) => setFormStock(Number(event.target.value))} className="mt-1 w-full rounded-lg border border-slate-200 px-3 py-2" />
@@ -382,13 +586,93 @@ export const PharmacyInventoryDesk: React.FC<PharmacyInventoryDeskProps> = ({ vi
                 <input type="date" value={formExpiry} onChange={(event) => setFormExpiry(event.target.value)} className="mt-1 w-full rounded-lg border border-slate-200 px-3 py-2" />
               </label>
             </div>
+            <label className="block text-sm text-slate-700">
+              Low-stock alert threshold
+              <input
+                type="number"
+                min="0"
+                required
+                value={formReorderThreshold}
+                onChange={(event) => setFormReorderThreshold(Number(event.target.value))}
+                className="mt-1 w-full rounded-lg border border-slate-200 px-3 py-2"
+              />
+            </label>
             <div className="flex justify-end gap-2 pt-2">
-              <button type="button" onClick={() => setEditItem(null)} className="rounded-lg border border-slate-200 px-4 py-2 text-sm text-slate-700">Cancel</button>
-              <button type="submit" disabled={loading} className="rounded-lg bg-brand-700 px-4 py-2 text-sm font-medium text-white disabled:opacity-60">
-                {loading ? 'Saving…' : 'Save changes'}
+              <button type="button" onClick={() => { setEditItem(null); setIsAddingInventory(false); }} className="rounded-lg border border-slate-200 px-4 py-2 text-sm text-slate-700">Cancel</button>
+              <button type="submit" disabled={loading || (isAddingInventory && !selectedMedicine)} className="rounded-lg bg-brand-700 px-4 py-2 text-sm font-medium text-white disabled:opacity-60">
+                {loading ? 'Saving…' : isAddingInventory ? 'Add inventory' : 'Save changes'}
               </button>
             </div>
           </form>
+        </div>
+      )}
+
+      {pendingImport && (
+        <div className="fixed inset-0 z-[60] flex items-center justify-center bg-slate-900/40 p-4">
+          <section
+            role="alertdialog"
+            aria-modal="true"
+            aria-labelledby="inventory-import-confirm-title"
+            className="w-full max-w-2xl space-y-4 rounded-2xl bg-white p-6 shadow-xl"
+          >
+            <div>
+              <h2 id="inventory-import-confirm-title" className="text-lg font-semibold text-slate-900">
+                Review new medicines
+              </h2>
+              <p className="mt-1 text-sm text-slate-600">
+                These {pendingImport.medicines.length} medicines are missing from the shared catalog. Approving adds them to the catalog and imports the file. You can edit their stock, price, batch, and expiry later.
+              </p>
+            </div>
+            {errorMessage && (
+              <div role="alert" className="rounded-xl border border-brand-200 bg-brand-50 px-4 py-3 text-sm text-brand-900">
+                {errorMessage}
+              </div>
+            )}
+            <div className="max-h-72 overflow-y-auto rounded-xl border border-slate-200">
+              {pendingImport.medicines.map((medicine) => (
+                <div
+                  key={`${medicine.brand_name}-${medicine.generic_name}-${medicine.formulation_strength ?? ''}`}
+                  className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 px-4 py-3 last:border-b-0"
+                >
+                  <div>
+                    <p className="font-medium text-slate-900">
+                      {medicine.brand_name}
+                      {medicine.formulation_strength ? ` · ${medicine.formulation_strength}` : ''}
+                    </p>
+                    <p className="text-xs text-slate-500">
+                      {medicine.generic_name} · {medicine.category}
+                    </p>
+                  </div>
+                  {medicine.is_scheduled_drug && (
+                    <span className="rounded-full bg-amber-50 px-2.5 py-1 text-xs font-medium text-amber-800">
+                      Prescription required
+                    </span>
+                  )}
+                </div>
+              ))}
+            </div>
+            <p className="text-sm text-slate-600">
+              Declining cancels the entire import; no existing stock rows will be changed.
+            </p>
+            <div className="flex flex-col-reverse justify-end gap-2 sm:flex-row">
+              <button
+                type="button"
+                onClick={declinePendingImport}
+                disabled={loading}
+                className="rounded-lg border border-slate-200 px-4 py-2 text-sm text-slate-700 disabled:opacity-60"
+              >
+                Decline and cancel
+              </button>
+              <button
+                type="button"
+                onClick={confirmPendingImport}
+                disabled={loading}
+                className="rounded-lg bg-brand-700 px-4 py-2 text-sm font-medium text-white disabled:opacity-60"
+              >
+                {loading ? 'Importing…' : 'Approve and import'}
+              </button>
+            </div>
+          </section>
         </div>
       )}
     </div>
