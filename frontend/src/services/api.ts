@@ -4,6 +4,7 @@ import {
   InventoryItem,
   InventoryImportMedicineProposal,
   MedicineResult,
+  MedicineSuggestion,
   OrderRecord,
   OrderAvailableMedicine,
   PharmacyCatalogMedicine,
@@ -408,6 +409,11 @@ export const api = {
       page: data.page,
       total_pages: Math.ceil(data.total_matches / data.limit) || 1,
     };
+  },
+
+  searchMedicineSuggestions(query: string, signal?: AbortSignal): Promise<MedicineSuggestion[]> {
+    const search = new URLSearchParams({ query: query.trim(), limit: '5' });
+    return request<MedicineSuggestion[]>(`/medicines/suggestions?${search.toString()}`, { signal });
   },
 
   async getPrescriptions(): Promise<Prescription[]> {

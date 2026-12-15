@@ -91,6 +91,24 @@ class PharmacyInventoryTests(unittest.TestCase):
         token = create_access_token(user_id=1, role="PHARMACY")
         return {"Authorization": f"Bearer {token}"}
 
+    def test_public_medicine_suggestions_include_full_catalog_names_without_stock(self) -> None:
+        response = self.client.get(
+            "/api/v1/medicines/suggestions?query=Generic%20B",
+        )
+
+        self.assertEqual(response.status_code, 200, response.text)
+        self.assertEqual(
+            response.json(),
+            [
+                {
+                    "medicine_id": 21,
+                    "brand_name": "Medicine B",
+                    "generic_name": "Generic B",
+                    "formulation_strength": "20 mg",
+                }
+            ],
+        )
+
     def test_new_pharmacy_can_search_catalog_and_add_first_inventory_batch(self) -> None:
         catalog = self.client.get(
             "/api/v1/pharmacies/inventory/medicines?query=Generic%20B",

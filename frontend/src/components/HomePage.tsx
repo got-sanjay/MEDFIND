@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   ArrowRight,
   BadgeCheck,
@@ -19,9 +19,11 @@ import {
 } from 'lucide-react';
 import { Logo } from './Logo';
 import { HomeHeroMap } from './HomeHeroMap';
+import { api } from '../services/api';
 import { COIMBATORE_COORDINATES } from '../services/mockData';
 import { searchLocations } from '../services/locationSearch';
 import type { LocationBounds, LocationSearchResult } from '../services/locationSearch';
+import type { MedicineSuggestion } from '../types';
 
 interface HomePageProps {
   onSearch: (query: string) => void;
@@ -50,6 +52,8 @@ const pharmacies = [
   { name: 'PSG Hospitals Pharmacy', area: 'Peelamedu', initials: 'P', color: 'purple' },
 ];
 
+const popularMedicineSearches = ['Paracetamol', 'Dolo 650', 'Augmentin', 'Azithromycin'];
+
 interface HeroLocation {
   name: string;
   latitude: number;
@@ -59,6 +63,13 @@ interface HeroLocation {
 
 export const HomePage: React.FC<HomePageProps> = ({ onSearch, onSignIn }) => {
   const [query, setQuery] = useState('');
+  const [medicineSearchOpen, setMedicineSearchOpen] = useState(false);
+  const [medicineSuggestions, setMedicineSuggestions] = useState<MedicineSuggestion[]>([]);
+  const [medicineSearchLoading, setMedicineSearchLoading] = useState(false);
+  const [medicineSearchError, setMedicineSearchError] = useState('');
+  const [medicineSearchCompleted, setMedicineSearchCompleted] = useState(false);
+  const medicineSearchRef = useRef<HTMLDivElement>(null);
+  const medicineInputRef = useRef<HTMLInputElement>(null);
   const [location, setLocation] = useState<HeroLocation>({
     name: 'Coimbatore',
     latitude: COIMBATORE_COORDINATES.latitude,
@@ -71,9 +82,82 @@ export const HomePage: React.FC<HomePageProps> = ({ onSearch, onSignIn }) => {
   const [locationSearchLoading, setLocationSearchLoading] = useState(false);
   const [locationSearchError, setLocationSearchError] = useState('');
   const [locationSearchCompleted, setLocationSearchCompleted] = useState(false);
+
+  useEffect(() => {
+    if (!medicineSearchOpen) return;
+
+    const closeOnOutsideClick = (event: PointerEvent) => {
+      if (!medicineSearchRef.current?.contains(event.target as Node)) {
+        setMedicineSearchOpen(false);
+      }
+    };
+    const closeOnEscape = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') setMedicineSearchOpen(false);
+    };
+
+    document.addEventListener('pointerdown', closeOnOutsideClick);
+    document.addEventListener('keydown', closeOnEscape);
+    return () => {
+      document.removeEventListener('pointerdown', closeOnOutsideClick);
+      document.removeEventListener('keydown', closeOnEscape);
+    };
+  }, [medicineSearchOpen]);
+
+  useEffect(() => {
+    if (medicineSearchOpen) medicineInputRef.current?.focus();
+  }, [medicineSearchOpen]);
+
+  useEffect(() => {
+    const searchTerm = query.trim();
+    if (!medicineSearchOpen || searchTerm.length < 2) {
+      setMedicineSuggestions([]);
+      setMedicineSearchLoading(false);
+      setMedicineSearchError('');
+      setMedicineSearchCompleted(false);
+      return;
+    }
+
+    setMedicineSearchLoading(true);
+    setMedicineSearchError('');
+    setMedicineSearchCompleted(false);
+    const controller = new AbortController();
+    const timer = window.setTimeout(async () => {
+      try {
+        const suggestions = await api.searchMedicineSuggestions(searchTerm, controller.signal);
+        if (controller.signal.aborted) return;
+        setMedicineSuggestions(suggestions);
+        setMedicineSearchCompleted(true);
+      } catch (error) {
+        if (controller.signal.aborted) return;
+        setMedicineSearchError(error instanceof Error
+          ? error.message
+          : 'Medicine suggestions could not be loaded. Try searching all medicines.');
+      } finally {
+        if (!controller.signal.aborted) setMedicineSearchLoading(false);
+      }
+    }, 220);
+
+    return () => {
+      window.clearTimeout(timer);
+      controller.abort();
+    };
+  }, [medicineSearchOpen, query]);
+
   const search = (event?: React.FormEvent) => {
     event?.preventDefault();
-    onSearch(query.trim());
+    const searchTerm = query.trim();
+    if (!searchTerm) {
+      setMedicineSearchOpen(true);
+      return;
+    }
+    setMedicineSearchOpen(false);
+    onSearch(searchTerm);
+  };
+
+  const searchForMedicine = (searchTerm: string) => {
+    setQuery(searchTerm);
+    setMedicineSearchOpen(false);
+    onSearch(searchTerm);
   };
 
   const searchForLocation = async (event: React.FormEvent<HTMLFormElement>) => {
@@ -131,18 +215,102 @@ export const HomePage: React.FC<HomePageProps> = ({ onSearch, onSignIn }) => {
         <span className="home-eyebrow"><span className="home-eyebrow-dot" /> HEALTHCARE, MADE CLOSER</span>
         <h1>Find your medicine.<br /><span>Feel better, sooner.</span></h1>
         <p>Find nearby pharmacy stock, manage prescriptions, and connect with trusted care — all in one place.</p>
-        <form className="home-search" role="search" onSubmit={search}>
-          <Search size={20} aria-hidden="true" />
-          <input
-            aria-label="Search medicines"
-            placeholder="Search medicines, brands or generic names"
-            value={query}
-            onChange={(event) => setQuery(event.target.value)}
-          />
-          <button className="home-search-submit" type="submit" aria-label="Search nearby medicines">
-            <ArrowRight size={19} />
-          </button>
-        </form>
+        <div className="home-search-wrap" ref={medicineSearchRef}>
+          <form className="home-search" role="search" onSubmit={search}>
+            <Search size={20} aria-hidden="true" />
+            <input
+              ref={medicineInputRef}
+              aria-label="Search medicines"
+              aria-controls="home-medicine-suggestions"
+              aria-expanded={medicineSearchOpen}
+              placeholder="Search medicines, brands or generic names"
+              value={query}
+              onFocus={() => setMedicineSearchOpen(true)}
+              onChange={(event) => {
+                setQuery(event.target.value);
+                setMedicineSearchOpen(true);
+                setMedicineSuggestions([]);
+                setMedicineSearchLoading(event.target.value.trim().length >= 2);
+                setMedicineSearchError('');
+                setMedicineSearchCompleted(false);
+              }}
+            />
+            <button className="home-search-submit" type="submit" aria-label="Search nearby medicines">
+              <ArrowRight size={19} />
+            </button>
+          </form>
+          {medicineSearchOpen && (
+            <div
+              id="home-medicine-suggestions"
+              className="home-search-panel"
+              role="region"
+              aria-label="Medicine search suggestions"
+              aria-busy={medicineSearchLoading}
+            >
+              {query.trim().length === 0 ? (
+                <>
+                  <p className="home-search-panel-title">Popular searches</p>
+                  <div className="home-search-popular">
+                    {popularMedicineSearches.map((medicine) => (
+                      <button key={medicine} type="button" onClick={() => searchForMedicine(medicine)}>
+                        <Pill size={14} aria-hidden="true" />
+                        {medicine}
+                      </button>
+                    ))}
+                  </div>
+                </>
+              ) : query.trim().length < 2 ? (
+                <p className="home-search-message" role="status">Type at least 2 characters to see medicine matches.</p>
+              ) : medicineSearchLoading ? (
+                <p className="home-search-message" role="status">
+                  <LoaderCircle size={16} className="animate-spin" aria-hidden="true" />
+                  Searching medicine matches…
+                </p>
+              ) : medicineSearchError ? (
+                <div className="home-search-empty">
+                  <p className="home-search-message home-search-error" role="alert">{medicineSearchError}</p>
+                  <button type="button" onClick={() => search()}>
+                    Continue to medicine search <ArrowRight size={15} aria-hidden="true" />
+                  </button>
+                </div>
+              ) : medicineSuggestions.length > 0 ? (
+                <>
+                  <p className="home-search-panel-title">Medicine matches</p>
+                  <ul className="home-search-results">
+                    {medicineSuggestions.map((medicine) => (
+                      <li key={medicine.medicine_id}>
+                        <button
+                          type="button"
+                          onClick={() => searchForMedicine(medicine.brand_name || medicine.generic_name)}
+                        >
+                          <span className="home-search-result-icon"><Pill size={16} aria-hidden="true" /></span>
+                          <span className="home-search-result-copy">
+                            <strong>{medicine.brand_name || medicine.generic_name}</strong>
+                            <small>
+                              {medicine.generic_name}
+                              {medicine.formulation_strength ? ` · ${medicine.formulation_strength}` : ''}
+                            </small>
+                          </span>
+                          <ArrowRight size={16} aria-hidden="true" />
+                        </button>
+                      </li>
+                    ))}
+                  </ul>
+                  <button className="home-search-all" type="button" onClick={() => search()}>
+                    Search all results for “{query.trim()}” <ArrowRight size={15} aria-hidden="true" />
+                  </button>
+                </>
+              ) : medicineSearchCompleted ? (
+                <div className="home-search-empty">
+                  <p>No medicine names found for “{query.trim()}”.</p>
+                  <button type="button" onClick={() => search()}>
+                    Search for “{query.trim()}” anyway <ArrowRight size={15} aria-hidden="true" />
+                  </button>
+                </div>
+              ) : null}
+            </div>
+          )}
+        </div>
         <div className="home-location-wrap">
           <button
             type="button"
@@ -217,7 +385,15 @@ export const HomePage: React.FC<HomePageProps> = ({ onSearch, onSignIn }) => {
           )}
         </div>
         <div className="home-hero-actions">
-          <button className="home-primary-button" type="button" onClick={() => search()}>Explore medicines <ArrowRight size={16} /></button>
+          <button
+            className="home-primary-button"
+            type="button"
+            aria-controls="home-medicine-suggestions"
+            aria-expanded={medicineSearchOpen}
+            onClick={() => setMedicineSearchOpen(true)}
+          >
+            Explore medicines <ArrowRight size={16} />
+          </button>
           <button className="home-text-button" type="button" onClick={onSignIn}>Upload prescription <ClipboardPlus size={16} /></button>
         </div>
       </div>

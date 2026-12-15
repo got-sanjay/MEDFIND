@@ -6,6 +6,7 @@ from app.database import get_db
 from app.models.medicine import Medicine, Pharmacy, PharmacyInventory
 from app.models.user import User
 from app.schemas.medicine_schema import (
+    MedicineCatalogSuggestion,
     MedicineSearchPaginationResponse,
     MedicineSearchResultItem,
     PharmacyInventoryResponse,
@@ -13,6 +14,41 @@ from app.schemas.medicine_schema import (
 from app.services.geo_service import calculate_haversine_distance
 
 router = APIRouter(prefix="/medicines", tags=["Medicines"])
+
+
+@router.get(
+    "/suggestions",
+    response_model=list[MedicineCatalogSuggestion],
+    status_code=status.HTTP_200_OK,
+    summary="Suggest full medicine names from the shared catalog",
+)
+def suggest_medicines(
+    query: str = Query(
+        ...,
+        min_length=2,
+        max_length=150,
+        description="Partial brand or generic medicine name",
+    ),
+    limit: int = Query(default=5, ge=1, le=10),
+    db: Session = Depends(get_db),
+) -> list[MedicineCatalogSuggestion]:
+    search_term = query.strip()
+    if len(search_term) < 2:
+        return []
+
+    search_pattern = f"%{search_term}%"
+    statement = (
+        select(Medicine)
+        .where(
+            or_(
+                Medicine.brand_name.ilike(search_pattern),
+                Medicine.generic_name.ilike(search_pattern),
+            )
+        )
+        .order_by(Medicine.brand_name, Medicine.medicine_id)
+        .limit(limit)
+    )
+    return list(db.execute(statement).scalars().all())
 
 
 @router.get(

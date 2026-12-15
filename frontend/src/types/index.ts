@@ -61,6 +61,13 @@ export interface MedicineResult {
   verified_partner?: boolean;
 }
 
+export interface MedicineSuggestion {
+  medicine_id: number;
+  brand_name: string;
+  generic_name: string;
+  formulation_strength: string | null;
+}
+
 export interface Prescription {
   prescription_id: number;
   patient_id: number;

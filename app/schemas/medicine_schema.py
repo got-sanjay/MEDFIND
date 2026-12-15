@@ -2,6 +2,18 @@ from decimal import Decimal
 from pydantic import BaseModel, ConfigDict, Field
 
 
+class MedicineCatalogSuggestion(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    medicine_id: int = Field(..., description="Unique medicine identifier")
+    brand_name: str = Field(..., description="Full commercial brand name")
+    generic_name: str = Field(..., description="Full chemical generic name")
+    formulation_strength: str | None = Field(
+        default=None,
+        description="Medicine formulation and strength",
+    )
+
+
 class PharmacyInventoryResponse(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
