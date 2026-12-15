@@ -1,16 +1,82 @@
+import hmac
+from datetime import datetime, timedelta, timezone
 from decimal import Decimal
+from uuid import uuid4
 
 from fastapi import APIRouter, Depends, HTTPException, status
-from sqlalchemy import or_, select
+from sqlalchemy import select, update
 from sqlalchemy.orm import Session
 
+from app.core.config import settings
 from app.core.security import create_access_token, get_password_hash, verify_password
 from app.database import get_db
+from app.models.extensions import RegistrationOTP
 from app.models.medicine import Pharmacy
 from app.models.user import Doctor, Hospital, User
-from app.schemas.auth_schema import TokenResponse, UserLoginRequest, UserRegisterRequest
+from app.schemas.auth_schema import (
+    RegistrationOTPRequest,
+    RegistrationOTPResponse,
+    TokenResponse,
+    UserLoginRequest,
+    UserRegisterRequest,
+)
+from app.services.registration_otp import create_otp_code, hash_otp, send_registration_otp
 
 router = APIRouter(prefix="/auth", tags=["Authentication"])
+
+
+@router.post(
+    "/register/otp",
+    response_model=RegistrationOTPResponse,
+    status_code=status.HTTP_200_OK,
+    summary="Send a one-time registration code by email or SMS",
+)
+def request_registration_otp(
+    request: RegistrationOTPRequest,
+    db: Session = Depends(get_db),
+) -> RegistrationOTPResponse:
+    destination = (
+        str(request.email).lower().strip()
+        if request.channel == "email"
+        else request.phone_number.strip()
+    )
+    now = datetime.now(timezone.utc).replace(tzinfo=None)
+    recent_challenge = db.scalar(
+        select(RegistrationOTP)
+        .where(
+            RegistrationOTP.channel == request.channel,
+            RegistrationOTP.destination == destination,
+            RegistrationOTP.created_at
+            >= now - timedelta(seconds=settings.REGISTRATION_OTP_RESEND_SECONDS),
+        )
+        .order_by(RegistrationOTP.created_at.desc())
+        .limit(1)
+    )
+    if recent_challenge is not None:
+        raise HTTPException(
+            status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+            detail="A verification code was recently sent. Please wait before requesting another.",
+        )
+
+    challenge_id = str(uuid4())
+    code = create_otp_code()
+    send_registration_otp(request.channel, destination, code)
+    db.add(
+        RegistrationOTP(
+            challenge_id=challenge_id,
+            channel=request.channel,
+            destination=destination,
+            code_hash=hash_otp(challenge_id, code),
+            created_at=now,
+            expires_at=now + timedelta(minutes=settings.REGISTRATION_OTP_TTL_MINUTES),
+        )
+    )
+    db.commit()
+    return RegistrationOTPResponse(
+        challenge_id=challenge_id,
+        expires_in_seconds=settings.REGISTRATION_OTP_TTL_MINUTES * 60,
+        resend_after_seconds=settings.REGISTRATION_OTP_RESEND_SECONDS,
+    )
 
 
 @router.post(
@@ -23,30 +89,80 @@ def register(
     user_in: UserRegisterRequest,
     db: Session = Depends(get_db),
 ) -> TokenResponse:
-    # 1. Verify email and phone_number uniqueness
-    stmt = select(User).where(
-        or_(
-            User.email == user_in.email.lower().strip(),
-            User.phone_number == user_in.phone_number.strip(),
-        )
-    )
-    existing_user = db.execute(stmt).scalar_one_or_none()
-
+    # Email is unique; phone numbers may be shared by multiple accounts.
+    email = user_in.email.lower().strip()
+    existing_user = db.scalar(select(User).where(User.email == email))
     if existing_user:
-        if existing_user.email == user_in.email.lower().strip():
-            detail = f"An account with this {user_in.email.lower().strip()} address already exists."
-        else:
-            detail = f"An account with this {user_in.phone_number.strip()} phone number already exists."
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
-            detail=detail,
+            detail=f"An account with this {email} address already exists.",
+        )
+
+    challenge = db.get(RegistrationOTP, user_in.otp_challenge_id)
+    if challenge is None or challenge.consumed_at is not None:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Verification code is invalid or has already been used. Request a new code.",
+        )
+    expected_destination = (
+        email if challenge.channel == "email" else user_in.phone_number.strip()
+    )
+    now = datetime.now(timezone.utc).replace(tzinfo=None)
+    if challenge.destination != expected_destination or challenge.expires_at <= now:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Verification code is expired or does not match the selected contact. Request a new code.",
+        )
+    if challenge.attempts >= 5:
+        raise HTTPException(
+            status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+            detail="Too many incorrect verification attempts. Request a new code.",
+        )
+    if not hmac.compare_digest(challenge.code_hash, hash_otp(challenge.challenge_id, user_in.otp_code)):
+        challenge.attempts += 1
+        db.commit()
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Incorrect verification code. Check the code and try again.",
+        )
+
+    if user_in.role == "DOCTOR":
+        assert user_in.license_number is not None
+        if db.scalar(select(Doctor).where(Doctor.license_number == user_in.license_number.strip())):
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail=f"A doctor account with license {user_in.license_number.strip()} already exists.",
+            )
+    elif user_in.role == "PHARMACY":
+        assert user_in.license_number is not None
+        if db.scalar(select(Pharmacy).where(Pharmacy.license_number == user_in.license_number.strip())):
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail=f"A pharmacy account with license {user_in.license_number.strip()} already exists.",
+            )
+
+    consume_result = db.execute(
+        update(RegistrationOTP)
+        .where(
+            RegistrationOTP.challenge_id == challenge.challenge_id,
+            RegistrationOTP.consumed_at.is_(None),
+            RegistrationOTP.attempts < 5,
+            RegistrationOTP.code_hash == challenge.code_hash,
+        )
+        .values(consumed_at=now)
+        .execution_options(synchronize_session=False)
+    )
+    if consume_result.rowcount != 1:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Verification code is invalid or has already been used. Request a new code.",
         )
 
     # 2. Hash password and persist user
     hashed_password = get_password_hash(user_in.password)
     new_user = User(
         name=user_in.name.strip(),
-        email=user_in.email.lower().strip(),
+        email=email,
         phone_number=user_in.phone_number.strip(),
         password_hash=hashed_password,
         role=user_in.role,
@@ -78,15 +194,6 @@ def register(
             db.add(hospital)
             db.flush()
 
-        license_owner = db.scalar(
-            select(Doctor).where(Doctor.license_number == user_in.license_number.strip())
-        )
-        if license_owner is not None:
-            raise HTTPException(
-                status_code=status.HTTP_400_BAD_REQUEST,
-                detail=f"A doctor account with license {user_in.license_number.strip()} already exists.",
-            )
-
         db.add(
             Doctor(
                 user_id=new_user.user_id,
@@ -102,17 +209,6 @@ def register(
         assert user_in.pharmacy_address is not None
         assert user_in.latitude is not None
         assert user_in.longitude is not None
-
-        license_owner = db.scalar(
-            select(Pharmacy).where(
-                Pharmacy.license_number == user_in.license_number.strip()
-            )
-        )
-        if license_owner is not None:
-            raise HTTPException(
-                status_code=status.HTTP_400_BAD_REQUEST,
-                detail=f"A pharmacy account with license {user_in.license_number.strip()} already exists.",
-            )
 
         db.add(
             Pharmacy(

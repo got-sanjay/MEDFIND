@@ -26,7 +26,7 @@ class User(Base):
     user_id: Mapped[int] = mapped_column("USER_ID", Integer, primary_key=True, autoincrement=True)
     name: Mapped[str] = mapped_column("NAME", String(100), nullable=False)
     email: Mapped[str] = mapped_column("EMAIL", String(150), unique=True, index=True, nullable=False)
-    phone_number: Mapped[str] = mapped_column("PHONE_NUMBER", String(20), unique=True, nullable=False)
+    phone_number: Mapped[str] = mapped_column("PHONE_NUMBER", String(20), nullable=False)
     password_hash: Mapped[str] = mapped_column("PASSWORD_HASH", String(255), nullable=False)
     role: Mapped[str] = mapped_column("ROLE", String(20), nullable=False)
     is_verified: Mapped[int] = mapped_column("IS_VERIFIED", SmallInteger, default=0, nullable=False)

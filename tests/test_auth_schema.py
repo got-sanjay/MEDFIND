@@ -12,6 +12,9 @@ class UserRegisterRequestTests(unittest.TestCase):
             email="user@example.com",
             phone_number="+15551234567",
             password="SecurePassw0rd!",
+            confirm_password="SecurePassw0rd!",
+            otp_challenge_id="00000000-0000-0000-0000-000000000000",
+            otp_code="123456",
         )
 
         self.assertEqual(request.role, "PATIENT")
@@ -22,7 +25,10 @@ class UserRegisterRequestTests(unittest.TestCase):
             email="doctor@example.com",
             phone_number="+15551234567",
             password="SecurePassw0rd!",
+            confirm_password="SecurePassw0rd!",
             role="DOCTOR",
+            otp_challenge_id="00000000-0000-0000-0000-000000000000",
+            otp_code="123456",
             license_number="TN-MED-123",
             specialization="Cardiology",
             hospital_name="Example Hospital",
@@ -35,7 +41,10 @@ class UserRegisterRequestTests(unittest.TestCase):
             email="pharmacy@example.com",
             phone_number="+15551234568",
             password="SecurePassw0rd!",
+            confirm_password="SecurePassw0rd!",
             role="PHARMACY",
+            otp_challenge_id="00000000-0000-0000-0000-000000000000",
+            otp_code="123456",
             license_number="TN-PHARM-123",
             pharmacy_name="Example Pharmacy",
             pharmacy_address="45 Market Street",
@@ -54,8 +63,23 @@ class UserRegisterRequestTests(unittest.TestCase):
                     email="user@example.com",
                     phone_number="+15551234567",
                     password="SecurePassw0rd!",
+                    confirm_password="SecurePassw0rd!",
+                    otp_challenge_id="00000000-0000-0000-0000-000000000000",
+                    otp_code="123456",
                     role=role,
                 )
+
+    def test_registration_rejects_mismatched_password_confirmation(self) -> None:
+        with self.assertRaises(ValidationError):
+            UserRegisterRequest(
+                name="Example User",
+                email="user@example.com",
+                phone_number="+15551234567",
+                password="SecurePassw0rd!",
+                confirm_password="DifferentPassw0rd!",
+                otp_challenge_id="00000000-0000-0000-0000-000000000000",
+                otp_code="123456",
+            )
 
 
 if __name__ == "__main__":

@@ -30,6 +30,12 @@ class UserRegisterRequest(BaseModel):
         description="Plain-text password (minimum 8 characters)",
         examples=["SecurePassw0rd!"],
     )
+    confirm_password: str = Field(
+        ...,
+        min_length=8,
+        max_length=64,
+        description="Must match the password",
+    )
     role: Literal["PATIENT", "DOCTOR", "PHARMACY"] = Field(
         default="PATIENT",
         description="Public registration account role",
@@ -45,9 +51,13 @@ class UserRegisterRequest(BaseModel):
     pharmacy_address: str | None = Field(default=None, min_length=5, max_length=500)
     latitude: float | None = Field(default=None, ge=-90, le=90)
     longitude: float | None = Field(default=None, ge=-180, le=180)
+    otp_challenge_id: str = Field(..., min_length=36, max_length=36)
+    otp_code: str = Field(..., pattern=r"^\d{6}$")
 
     @model_validator(mode="after")
     def validate_role_profile(self) -> "UserRegisterRequest":
+        if self.password != self.confirm_password:
+            raise ValueError("Password and confirmation do not match")
         if self.role == "DOCTOR":
             required = (
                 "license_number",
@@ -72,6 +82,18 @@ class UserRegisterRequest(BaseModel):
             if missing:
                 raise ValueError("Pharmacy registration requires name, license, address, and coordinates")
         return self
+
+
+class RegistrationOTPRequest(BaseModel):
+    channel: Literal["email", "sms"]
+    email: EmailStr
+    phone_number: str = Field(..., min_length=7, max_length=20)
+
+
+class RegistrationOTPResponse(BaseModel):
+    challenge_id: str
+    expires_in_seconds: int
+    resend_after_seconds: int
 
 
 class UserLoginRequest(BaseModel):

@@ -1,4 +1,4 @@
-from app.models.extensions import DrugInteraction, PrescriptionToken
+from app.models.extensions import DrugInteraction, PrescriptionToken, RegistrationOTP
 from app.models.medicine import Medicine, Pharmacy, PharmacyInventory
 from app.models.order import Order, OrderItem, Prescription, VerificationLog
 from app.models.patient_address import PatientAddress
@@ -18,4 +18,5 @@ __all__ = [
     "PatientAddress",
     "PrescriptionToken",
     "DrugInteraction",
+    "RegistrationOTP",
 ]

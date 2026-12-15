@@ -6,6 +6,7 @@ from sqlalchemy import (
     Date,
     DateTime,
     ForeignKey,
+    Index,
     Integer,
     SmallInteger,
     String,
@@ -82,3 +83,22 @@ class DrugInteraction(Base):
     # Relationships
     medicine_a: Mapped["Medicine"] = relationship("Medicine", foreign_keys=[medicine_id_a])
     medicine_b: Mapped["Medicine"] = relationship("Medicine", foreign_keys=[medicine_id_b])
+
+
+class RegistrationOTP(Base):
+    __tablename__ = "REGISTRATION_OTPS"
+
+    challenge_id: Mapped[str] = mapped_column("CHALLENGE_ID", String(36), primary_key=True)
+    channel: Mapped[str] = mapped_column("CHANNEL", String(10), nullable=False)
+    destination: Mapped[str] = mapped_column("DESTINATION", String(254), nullable=False)
+    code_hash: Mapped[str] = mapped_column("CODE_HASH", String(64), nullable=False)
+    created_at: Mapped[datetime] = mapped_column("CREATED_AT", DateTime, server_default=func.now(), nullable=False)
+    expires_at: Mapped[datetime] = mapped_column("EXPIRES_AT", DateTime, nullable=False)
+    consumed_at: Mapped[datetime | None] = mapped_column("CONSUMED_AT", DateTime, nullable=True)
+    attempts: Mapped[int] = mapped_column("ATTEMPTS", Integer, default=0, nullable=False)
+
+    __table_args__ = (
+        CheckConstraint("channel IN ('email', 'sms')", name="chk_registration_otp_channel"),
+        CheckConstraint("attempts >= 0", name="chk_registration_otp_attempts"),
+        Index("idx_registration_otp_destination", "CHANNEL", "DESTINATION", "CREATED_AT"),
+    )

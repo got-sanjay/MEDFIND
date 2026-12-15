@@ -278,12 +278,30 @@ export const api = {
     });
   },
 
+  requestRegistrationOtp(data: {
+    channel: 'email' | 'sms';
+    email: string;
+    phone_number: string;
+  }): Promise<{ challenge_id: string; expires_in_seconds: number; resend_after_seconds: number }> {
+    return request<{
+      challenge_id: string;
+      expires_in_seconds: number;
+      resend_after_seconds: number;
+    }>('/auth/register/otp', {
+      method: 'POST',
+      body: JSON.stringify(data),
+    });
+  },
+
   register(data: {
     name: string;
     email: string;
     phone_number: string;
     password: string;
+    confirm_password: string;
     role: 'PATIENT' | 'DOCTOR' | 'PHARMACY';
+    otp_challenge_id: string;
+    otp_code: string;
     license_number?: string;
     specialization?: string;
     hospital_name?: string;
