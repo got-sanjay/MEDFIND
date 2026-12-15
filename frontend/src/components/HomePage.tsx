@@ -3,8 +3,10 @@ import {
   ArrowRight,
   BadgeCheck,
   Building2,
+  ChevronDown,
   ClipboardPlus,
   HeartPulse,
+  LoaderCircle,
   MapPin,
   MapPinned,
   Pill,
@@ -17,6 +19,9 @@ import {
 } from 'lucide-react';
 import { Logo } from './Logo';
 import { HomeHeroMap } from './HomeHeroMap';
+import { COIMBATORE_COORDINATES } from '../services/mockData';
+import { searchLocations } from '../services/locationSearch';
+import type { LocationBounds, LocationSearchResult } from '../services/locationSearch';
 
 interface HomePageProps {
   onSearch: (query: string) => void;
@@ -45,17 +50,82 @@ const pharmacies = [
   { name: 'PSG Hospitals Pharmacy', area: 'Peelamedu', initials: 'P', color: 'purple' },
 ];
 
+interface HeroLocation {
+  name: string;
+  latitude: number;
+  longitude: number;
+  bounds: LocationBounds | null;
+}
+
 export const HomePage: React.FC<HomePageProps> = ({ onSearch, onSignIn }) => {
   const [query, setQuery] = useState('');
+  const [location, setLocation] = useState<HeroLocation>({
+    name: 'Coimbatore',
+    latitude: COIMBATORE_COORDINATES.latitude,
+    longitude: COIMBATORE_COORDINATES.longitude,
+    bounds: null,
+  });
+  const [locationPickerOpen, setLocationPickerOpen] = useState(false);
+  const [locationQuery, setLocationQuery] = useState('');
+  const [locationResults, setLocationResults] = useState<LocationSearchResult[]>([]);
+  const [locationSearchLoading, setLocationSearchLoading] = useState(false);
+  const [locationSearchError, setLocationSearchError] = useState('');
+  const [locationSearchCompleted, setLocationSearchCompleted] = useState(false);
   const search = (event?: React.FormEvent) => {
     event?.preventDefault();
     onSearch(query.trim());
   };
 
+  const searchForLocation = async (event: React.FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    const searchTerm = locationQuery.trim();
+    if (!searchTerm) {
+      setLocationSearchError('Enter a city, area or landmark to search.');
+      setLocationSearchCompleted(false);
+      setLocationResults([]);
+      return;
+    }
+
+    setLocationSearchLoading(true);
+    setLocationSearchError('');
+    setLocationSearchCompleted(false);
+    setLocationResults([]);
+    try {
+      const results = await searchLocations(searchTerm);
+      setLocationResults(results);
+      setLocationSearchCompleted(true);
+    } catch (error) {
+      setLocationSearchError(error instanceof Error
+        ? error.message
+        : 'Place search failed unexpectedly. Please try again.');
+    } finally {
+      setLocationSearchLoading(false);
+    }
+  };
+
+  const chooseLocation = (place: LocationSearchResult) => {
+    setLocation({
+      name: place.name,
+      latitude: place.latitude,
+      longitude: place.longitude,
+      bounds: place.bounds,
+    });
+    setLocationPickerOpen(false);
+    setLocationQuery('');
+    setLocationResults([]);
+    setLocationSearchError('');
+    setLocationSearchCompleted(false);
+  };
+
   return (
   <div className="home-page">
     <section className="home-hero">
-      <HomeHeroMap />
+      <HomeHeroMap
+        latitude={location.latitude}
+        longitude={location.longitude}
+        locationName={location.name}
+        bounds={location.bounds}
+      />
       <div className="home-hero-map-fade" aria-hidden="true" />
       <div className="home-hero-copy">
         <span className="home-eyebrow"><span className="home-eyebrow-dot" /> HEALTHCARE, MADE CLOSER</span>
@@ -73,21 +143,93 @@ export const HomePage: React.FC<HomePageProps> = ({ onSearch, onSignIn }) => {
             <ArrowRight size={19} />
           </button>
         </form>
-        <div className="home-location"><MapPin size={15} /> Serving Coimbatore and nearby communities</div>
+        <div className="home-location-wrap">
+          <button
+            type="button"
+            className="home-location home-location-trigger"
+            aria-controls="home-location-picker"
+            aria-expanded={locationPickerOpen}
+            onClick={() => {
+              const nextOpen = !locationPickerOpen;
+              setLocationPickerOpen(nextOpen);
+              setLocationSearchError('');
+              setLocationResults([]);
+              setLocationSearchCompleted(false);
+              if (!nextOpen) setLocationQuery('');
+            }}
+          >
+            <MapPin size={15} aria-hidden="true" />
+            <span className="home-location-label">Serving {location.name} and nearby communities</span>
+            <span className="home-location-change">Change</span>
+            <ChevronDown size={14} aria-hidden="true" />
+          </button>
+          {locationPickerOpen && (
+            <div
+              id="home-location-picker"
+              className="home-location-panel"
+              role="region"
+              aria-label="Change map location"
+              aria-busy={locationSearchLoading}
+              onKeyDown={(event) => {
+                if (event.key === 'Escape') setLocationPickerOpen(false);
+              }}
+            >
+              <form className="home-location-form" role="search" aria-label="Search map locations" onSubmit={searchForLocation}>
+                <label htmlFor="home-location-query">Search by city, area or landmark</label>
+                <div className="home-location-input-row">
+                  <input
+                    id="home-location-query"
+                    type="search"
+                    autoComplete="off"
+                    placeholder="e.g. Coimbatore, Tamil Nadu"
+                    value={locationQuery}
+                    onChange={(event) => setLocationQuery(event.target.value)}
+                  />
+                  <button type="submit" aria-label="Search places" disabled={locationSearchLoading}>
+                    {locationSearchLoading
+                      ? <LoaderCircle size={17} className="animate-spin" aria-hidden="true" />
+                      : <Search size={17} aria-hidden="true" />}
+                  </button>
+                </div>
+              </form>
+
+              {locationSearchLoading && <p className="home-location-status" role="status">Searching places…</p>}
+              {locationSearchError && <p className="home-location-error" role="alert">{locationSearchError}</p>}
+              {locationSearchCompleted && locationResults.length === 0 && (
+                <p className="home-location-status" role="status">No matching places found. Try a nearby area or city.</p>
+              )}
+              {locationResults.length > 0 && (
+                <ul className="home-location-results" aria-label="Matching places">
+                  {locationResults.map((place) => (
+                    <li key={place.id}>
+                      <button type="button" onClick={() => chooseLocation(place)}>
+                        <strong>{place.name}</strong>
+                        <span>{place.displayName}</span>
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+              )}
+              <p className="home-location-attribution">
+                Place search by <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noreferrer">OpenStreetMap</a>
+              </p>
+            </div>
+          )}
+        </div>
         <div className="home-hero-actions">
           <button className="home-primary-button" type="button" onClick={() => search()}>Explore medicines <ArrowRight size={16} /></button>
           <button className="home-text-button" type="button" onClick={onSignIn}>Upload prescription <ClipboardPlus size={16} /></button>
         </div>
       </div>
 
-      <div className="home-hero-art" aria-hidden="true">
+      {/* <div className="home-hero-art" aria-hidden="true">
         <div className="hero-stock-card">
           <span className="stock-card-icon"><Pill size={20} /></span>
           <span><strong>Care within reach</strong><small>Search local medicine stock</small></span>
           <ArrowRight size={16} />
         </div>
         <div className="hero-verified-card"><ShieldCheck size={17} /> Trusted care network</div>
-      </div>
+      </div> */}
 
       <section className="home-promise-strip" aria-label="MedBlitz services">
         <button type="button" onClick={() => document.getElementById('partners')?.scrollIntoView({ behavior: 'smooth' })}>
