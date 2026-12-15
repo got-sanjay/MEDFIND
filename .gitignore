@@ -5,3 +5,4 @@ __pycache__
 *.md
 passwordChange.py
 inserValues.py
+uploads/prescriptions/

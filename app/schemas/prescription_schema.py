@@ -1,7 +1,13 @@
 from datetime import datetime
 from decimal import Decimal
 from typing import Literal
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, computed_field
+
+from app.services.prescription_parser import (
+    ParsedMedication,
+    parse_prescription_advice,
+    parse_prescription_medications,
+)
 
 
 class VerificationLogResponse(BaseModel):
@@ -14,6 +20,13 @@ class VerificationLogResponse(BaseModel):
     status: str = Field(..., description="Verification status (e.g. APPROVED, REJECTED)")
     remarks: str | None = Field(default=None, description="Doctor verification remarks")
     verified_at: datetime | None = Field(default=None, description="Timestamp of verification")
+
+
+class ParsedMedicationResponse(BaseModel):
+    medicine_name: str = Field(..., description="OCR-derived medication name candidate")
+    strength: str | None = Field(default=None, description="Strength detected in OCR text")
+    directions: str | None = Field(default=None, description="Unnormalized OCR text after the candidate name")
+    source_text: str = Field(..., description="Original OCR line used to form this candidate")
 
 
 class PrescriptionResponse(BaseModel):
@@ -32,6 +45,17 @@ class PrescriptionResponse(BaseModel):
         default_factory=list,
         description="Doctor verification audit history",
     )
+
+    @computed_field
+    @property
+    def parsed_medications(self) -> list[ParsedMedicationResponse]:
+        candidates: list[ParsedMedication] = parse_prescription_medications(self.cv_extracted_text)
+        return [ParsedMedicationResponse(**candidate) for candidate in candidates]
+
+    @computed_field
+    @property
+    def parsed_advice(self) -> list[str]:
+        return parse_prescription_advice(self.cv_extracted_text)
 
 
 class PrescriptionPaginationResponse(BaseModel):

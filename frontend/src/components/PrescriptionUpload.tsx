@@ -230,16 +230,65 @@ export const PrescriptionUpload: React.FC = () => {
                 </div>
               </div>
 
-              {/* Raw Extracted Text Segment */}
-              <div className="p-3 bg-slate-900 rounded-lg text-slate-200 text-xs font-mono border border-slate-800">
-                <div className="flex items-center justify-between text-[10px] text-slate-400 mb-1.5 pb-1 border-b border-slate-800">
-                  <span>OCR TEXT (REQUIRES CLINICIAN REVIEW)</span>
-                  <span>Optional</span>
+              <div className="rounded-lg border border-slate-200 bg-white p-3">
+                <div className="mb-2 flex items-center justify-between">
+                  <span className="text-xs font-semibold text-slate-800">Medication details detected</span>
+                  <span className="text-[10px] font-mono text-slate-500">OCR text · review required</span>
                 </div>
-                <p className="whitespace-pre-line leading-relaxed text-slate-300">
-                  {latestProcessed.cv_extracted_text || 'No text extracted from current file buffer.'}
+                {latestProcessed.parsed_medications.length > 0 ? (
+                  <ul className="space-y-2">
+                    {latestProcessed.parsed_medications.map((medication, index) => (
+                      <li
+                        key={`${medication.source_text}-${index}`}
+                        className="rounded-md border border-slate-100 bg-slate-50 px-3 py-2"
+                      >
+                        <p className="text-xs font-semibold text-slate-900">
+                          {medication.medicine_name}
+                          {medication.strength && (
+                            <span className="ml-2 font-mono font-normal text-slate-600">
+                              {medication.strength}
+                            </span>
+                          )}
+                        </p>
+                        {medication.directions && (
+                          <p className="mt-1 text-[11px] text-slate-600">{medication.directions}</p>
+                        )}
+                        <details className="mt-1 text-[10px] text-slate-500">
+                          <summary className="cursor-pointer">Original OCR lines</summary>
+                          <p className="mt-1 whitespace-pre-line">{medication.source_text}</p>
+                        </details>
+                      </li>
+                    ))}
+                  </ul>
+                ) : (
+                  <p className="text-xs text-slate-500">
+                    No medication lines could be identified. Check the original prescription and OCR text below.
+                  </p>
+                )}
+                <p className="mt-2 text-[10px] text-amber-700">
+                  Unclear medicine names and directions are preserved for review, not automatically corrected.
                 </p>
               </div>
+
+              {latestProcessed.parsed_advice.length > 0 && (
+                <div className="rounded-lg border border-slate-200 bg-white p-3">
+                  <span className="text-xs font-semibold text-slate-800">Additional advice detected</span>
+                  <ul className="mt-2 list-inside list-disc space-y-1 text-xs text-slate-600">
+                    {latestProcessed.parsed_advice.map((advice, index) => (
+                      <li key={`${advice}-${index}`}>{advice}</li>
+                    ))}
+                  </ul>
+                </div>
+              )}
+
+              <details className="rounded-lg border border-slate-200 bg-slate-50 p-3">
+                <summary className="cursor-pointer text-xs font-semibold text-slate-700">
+                  View full raw OCR text
+                </summary>
+                <pre className="mt-3 whitespace-pre-wrap break-words text-xs text-slate-600">
+                  {latestProcessed.cv_extracted_text || 'No text extracted from current file buffer.'}
+                </pre>
+              </details>
             </div>
           ) : (
             <div className="py-14 text-center text-slate-400 space-y-2">

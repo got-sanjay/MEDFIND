@@ -128,6 +128,8 @@ export const MOCK_PRESCRIPTIONS: Prescription[] = [
     detected_doctor_reg: 'TN-MCI-1994-45210',
     detected_hospital_name: 'KMCH Peelamedu, Coimbatore',
     uploaded_at: '2026-11-04T10:15:00',
+    parsed_medications: [],
+    parsed_advice: [],
     verification_logs: [],
   },
   {
@@ -140,6 +142,8 @@ export const MOCK_PRESCRIPTIONS: Prescription[] = [
     detected_doctor_reg: 'TNMC-2012-8921',
     detected_hospital_name: 'PSG Hospitals, Peelamedu',
     uploaded_at: '2026-11-03T14:30:00',
+    parsed_medications: [],
+    parsed_advice: [],
     verification_logs: [],
   },
   {
@@ -152,6 +156,8 @@ export const MOCK_PRESCRIPTIONS: Prescription[] = [
     detected_doctor_reg: 'INVALID_SIGNATURE_STAMP',
     detected_hospital_name: 'Unknown Clinic',
     uploaded_at: '2026-11-02T09:20:00',
+    parsed_medications: [],
+    parsed_advice: [],
     verification_logs: [],
   },
   {
@@ -164,6 +170,8 @@ export const MOCK_PRESCRIPTIONS: Prescription[] = [
     detected_doctor_reg: 'TN-MCI-2005-77123',
     detected_hospital_name: 'GKNM Hospital, Coimbatore',
     uploaded_at: '2026-11-04T18:05:00',
+    parsed_medications: [],
+    parsed_advice: [],
     verification_logs: [],
   },
 ];

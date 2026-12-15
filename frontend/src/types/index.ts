@@ -71,6 +71,13 @@ export interface Prescription {
   detected_doctor_reg?: string | null;
   detected_hospital_name?: string | null;
   uploaded_at: string;
+  parsed_medications: {
+    medicine_name: string;
+    strength: string | null;
+    directions: string | null;
+    source_text: string;
+  }[];
+  parsed_advice: string[];
   verification_logs: {
     verification_id: number;
     status: string;
