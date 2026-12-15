@@ -16,6 +16,7 @@ import {
   Truck,
 } from 'lucide-react';
 import { Logo } from './Logo';
+import { HomeHeroMap } from './HomeHeroMap';
 
 interface HomePageProps {
   onSearch: (query: string) => void;
@@ -54,6 +55,8 @@ export const HomePage: React.FC<HomePageProps> = ({ onSearch, onSignIn }) => {
   return (
   <div className="home-page">
     <section className="home-hero">
+      <HomeHeroMap />
+      <div className="home-hero-map-fade" aria-hidden="true" />
       <div className="home-hero-copy">
         <span className="home-eyebrow"><span className="home-eyebrow-dot" /> HEALTHCARE, MADE CLOSER</span>
         <h1>Find your medicine.<br /><span>Feel better, sooner.</span></h1>
@@ -77,44 +80,29 @@ export const HomePage: React.FC<HomePageProps> = ({ onSearch, onSignIn }) => {
         </div>
       </div>
 
-      <div className="home-hero-art" aria-label="Medicine locator preview">
-        <div className="hero-orbit hero-orbit-one" />
-        <div className="hero-orbit hero-orbit-two" />
-        <div className="hero-cross">+</div>
-        <div className="hero-map-card">
-          <div className="hero-map-road road-one" />
-          <div className="hero-map-road road-two" />
-          <div className="hero-map-road road-three" />
-          <span className="map-pin pin-one"><MapPin size={18} fill="currentColor" /></span>
-          <span className="map-pin pin-two"><MapPin size={18} fill="currentColor" /></span>
-          <span className="map-pin pin-three"><MapPin size={18} fill="currentColor" /></span>
-          <div className="hero-map-label"><span className="live-dot" /> Nearby care</div>
-        </div>
+      <div className="home-hero-art" aria-hidden="true">
         <div className="hero-stock-card">
           <span className="stock-card-icon"><Pill size={20} /></span>
           <span><strong>Care within reach</strong><small>Search local medicine stock</small></span>
           <ArrowRight size={16} />
         </div>
         <div className="hero-verified-card"><ShieldCheck size={17} /> Trusted care network</div>
-        <div className="hero-illustration-pill"><Pill size={36} /></div>
       </div>
-      <div className="home-hero-decor decor-circle" />
-      <div className="home-hero-decor decor-square" />
-    </section>
 
-    <section className="home-promise-strip" aria-label="MedBlitz services">
-      <button type="button" onClick={() => document.getElementById('partners')?.scrollIntoView({ behavior: 'smooth' })}>
-        <ShieldCheck size={16} /> Verified care partners
-      </button>
-      <button type="button" onClick={() => onSearch('')}>
-        <MapPin size={16} /> Local pharmacy discovery
-      </button>
-      <button type="button" onClick={onSignIn}>
-        <ScanLine size={16} /> Prescription tracking
-      </button>
-      <button type="button" onClick={onSignIn}>
-        <Truck size={16} /> Convenient order updates
-      </button>
+      <section className="home-promise-strip" aria-label="MedBlitz services">
+        <button type="button" onClick={() => document.getElementById('partners')?.scrollIntoView({ behavior: 'smooth' })}>
+          <ShieldCheck size={16} /> Verified care partners
+        </button>
+        <button type="button" onClick={() => onSearch('')}>
+          <MapPin size={16} /> Local pharmacy discovery
+        </button>
+        <button type="button" onClick={onSignIn}>
+          <ScanLine size={16} /> Prescription tracking
+        </button>
+        <button type="button" onClick={onSignIn}>
+          <Truck size={16} /> Convenient order updates
+        </button>
+      </section>
     </section>
 
     <section className="home-section home-categories" id="services">

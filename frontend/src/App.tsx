@@ -80,6 +80,7 @@ export const App: React.FC = () => {
     setGuestPage('LOCATOR');
   };
   const isGuestLocator = !isAuthenticated && guestPage === 'LOCATOR';
+  const isGuestHome = !isAuthenticated && guestPage === 'HOME';
 
   // Administrators get their own shell. Admin URLs are guarded for everyone else.
   if (role === 'ADMIN' || hash.startsWith(ADMIN_HASH_PREFIX)) {
@@ -93,8 +94,8 @@ export const App: React.FC = () => {
   }
 
   return (
-    <div className={`min-h-screen bg-slate-50 text-slate-900${isGuestLocator ? ' medicine-discovery-page' : ''}`}>
-      <header className={`sticky top-0 z-40 border-b border-slate-200 bg-white/95 backdrop-blur${isGuestLocator ? ' medicine-discovery-header' : ''}`}>
+    <div className={`min-h-screen bg-slate-50 text-slate-900${isGuestLocator ? ' medicine-discovery-page' : ''}${isGuestHome ? ' home-landing-shell' : ''}`}>
+      <header className={`sticky top-0 z-40 border-b border-slate-200 bg-white/95 backdrop-blur${isGuestLocator ? ' medicine-discovery-header' : ''}${isGuestHome ? ' home-landing-header' : ''}`}>
         <div className="mx-auto flex h-[68px] max-w-7xl items-center justify-between gap-4 px-4 sm:px-6 lg:px-8">
           <a href="/" className="shrink-0" aria-label="MedBlitz home">
             <Logo size="sm" showSubtitle={false} />
@@ -145,7 +146,7 @@ export const App: React.FC = () => {
         </div>
       </header>
 
-      <main className={`mx-auto max-w-7xl px-4 py-6 sm:px-6 lg:px-8${isGuestLocator ? ' medicine-discovery-main' : ''}`}>
+      <main className={`mx-auto max-w-7xl px-4 py-6 sm:px-6 lg:px-8${isGuestLocator ? ' medicine-discovery-main' : ''}${isGuestHome ? ' home-landing-main' : ''}`}>
         {!isAuthenticated || !role ? (
           guestPage === 'HOME' ? (
             <HomePage onSearch={searchAsGuest} onSignIn={() => setAuthModalOpen(true)} />
