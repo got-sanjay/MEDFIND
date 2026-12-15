@@ -1,10 +1,13 @@
+from decimal import Decimal
+
 from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy import or_, select
 from sqlalchemy.orm import Session
 
 from app.core.security import create_access_token, get_password_hash, verify_password
 from app.database import get_db
-from app.models.user import User
+from app.models.medicine import Pharmacy
+from app.models.user import Doctor, Hospital, User
 from app.schemas.auth_schema import TokenResponse, UserLoginRequest, UserRegisterRequest
 
 router = APIRouter(prefix="/auth", tags=["Authentication"])
@@ -47,9 +50,81 @@ def register(
         phone_number=user_in.phone_number.strip(),
         password_hash=hashed_password,
         role=user_in.role,
-        is_verified=0,
+        is_verified=1 if user_in.role == "PATIENT" else 0,
     )
     db.add(new_user)
+    db.flush()
+
+    if user_in.role == "DOCTOR":
+        assert user_in.hospital_registration_number is not None
+        assert user_in.hospital_name is not None
+        assert user_in.hospital_address is not None
+        assert user_in.hospital_contact_email is not None
+        assert user_in.license_number is not None
+        assert user_in.specialization is not None
+
+        hospital = db.scalar(
+            select(Hospital).where(
+                Hospital.reg_number == user_in.hospital_registration_number.strip()
+            )
+        )
+        if hospital is None:
+            hospital = Hospital(
+                hospital_name=user_in.hospital_name.strip(),
+                reg_number=user_in.hospital_registration_number.strip(),
+                address=user_in.hospital_address.strip(),
+                contact_email=str(user_in.hospital_contact_email).lower().strip(),
+            )
+            db.add(hospital)
+            db.flush()
+
+        license_owner = db.scalar(
+            select(Doctor).where(Doctor.license_number == user_in.license_number.strip())
+        )
+        if license_owner is not None:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail=f"A doctor account with license {user_in.license_number.strip()} already exists.",
+            )
+
+        db.add(
+            Doctor(
+                user_id=new_user.user_id,
+                hospital_id=hospital.hospital_id,
+                license_number=user_in.license_number.strip(),
+                specialization=user_in.specialization.strip(),
+            )
+        )
+
+    elif user_in.role == "PHARMACY":
+        assert user_in.pharmacy_name is not None
+        assert user_in.license_number is not None
+        assert user_in.pharmacy_address is not None
+        assert user_in.latitude is not None
+        assert user_in.longitude is not None
+
+        license_owner = db.scalar(
+            select(Pharmacy).where(
+                Pharmacy.license_number == user_in.license_number.strip()
+            )
+        )
+        if license_owner is not None:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail=f"A pharmacy account with license {user_in.license_number.strip()} already exists.",
+            )
+
+        db.add(
+            Pharmacy(
+                user_id=new_user.user_id,
+                pharmacy_name=user_in.pharmacy_name.strip(),
+                license_number=user_in.license_number.strip(),
+                latitude=Decimal(str(user_in.latitude)),
+                longitude=Decimal(str(user_in.longitude)),
+                address=user_in.pharmacy_address.strip(),
+            )
+        )
+
     db.commit()
     db.refresh(new_user)
 

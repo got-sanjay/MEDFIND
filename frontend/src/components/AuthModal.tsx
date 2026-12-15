@@ -1,7 +1,17 @@
 import React, { useState } from 'react';
 import { useAuth } from '../context/AuthContext';
 import { api } from '../services/api';
-import { KeyRound, Mail, User as UserIcon, Phone, Check, AlertCircle, X } from 'lucide-react';
+import {
+  KeyRound,
+  Mail,
+  User as UserIcon,
+  Phone,
+  Check,
+  AlertCircle,
+  X,
+  Stethoscope,
+  Building2,
+} from 'lucide-react';
 
 interface AuthModalProps {
   isOpen: boolean;
@@ -16,6 +26,17 @@ export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onClose, notice })
   const [password, setPassword] = useState('');
   const [name, setName] = useState('');
   const [phone, setPhone] = useState('');
+  const [role, setRole] = useState<'PATIENT' | 'DOCTOR' | 'PHARMACY'>('PATIENT');
+  const [licenseNumber, setLicenseNumber] = useState('');
+  const [specialization, setSpecialization] = useState('');
+  const [hospitalName, setHospitalName] = useState('');
+  const [hospitalRegistrationNumber, setHospitalRegistrationNumber] = useState('');
+  const [hospitalAddress, setHospitalAddress] = useState('');
+  const [hospitalContactEmail, setHospitalContactEmail] = useState('');
+  const [pharmacyName, setPharmacyName] = useState('');
+  const [pharmacyAddress, setPharmacyAddress] = useState('');
+  const [latitude, setLatitude] = useState('');
+  const [longitude, setLongitude] = useState('');
   const [loading, setLoading] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [successMsg, setSuccessMsg] = useState<string | null>(null);
@@ -42,9 +63,33 @@ export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onClose, notice })
           email,
           phone_number: phone,
           password,
+          role,
+          ...(role === 'DOCTOR'
+            ? {
+                license_number: licenseNumber,
+                specialization,
+                hospital_name: hospitalName,
+                hospital_registration_number: hospitalRegistrationNumber,
+                hospital_address: hospitalAddress,
+                hospital_contact_email: hospitalContactEmail,
+              }
+            : {}),
+          ...(role === 'PHARMACY'
+            ? {
+                license_number: licenseNumber,
+                pharmacy_name: pharmacyName,
+                pharmacy_address: pharmacyAddress,
+                latitude: Number(latitude),
+                longitude: Number(longitude),
+              }
+            : {}),
         });
         login(res.access_token, res.role, res.user_id, name || email.split('@')[0], email);
-        setSuccessMsg('Account registered with digital cryptographic signature.');
+        setSuccessMsg(
+          role === 'PATIENT'
+            ? 'Patient account registered successfully.'
+            : `${role === 'DOCTOR' ? 'Doctor' : 'Pharmacy'} account submitted for verification.`
+        );
         setTimeout(() => {
           onClose();
         }, 800);
@@ -58,7 +103,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onClose, notice })
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/60 backdrop-blur-sm animate-in fade-in duration-200">
-      <div className="relative w-full max-w-md bg-white border border-slate-200 rounded-2xl shadow-2xl overflow-hidden">
+      <div className="relative w-full max-w-2xl max-h-[calc(100vh-2rem)] bg-white border border-slate-200 rounded-2xl shadow-2xl overflow-y-auto">
         {/* Modal Header */}
         <div className="px-6 pt-6 pb-4 border-b border-slate-100 flex items-center justify-between bg-slate-50/50">
           <div>
@@ -66,11 +111,12 @@ export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onClose, notice })
               MedBlitz account
             </span>
             <h3 className="text-xl font-serif font-bold text-slate-900 mt-1">
-              {tab === 'login' ? 'Sign in' : 'Create patient account'}
+              {tab === 'login' ? 'Sign in' : 'Create an account'}
             </h3>
           </div>
           <button
             onClick={onClose}
+            aria-label="Close authentication dialog"
             className="p-1 text-slate-400 hover:text-slate-600 rounded-lg hover:bg-slate-100 transition-colors"
           >
             <X className="w-5 h-5" />
@@ -124,14 +170,41 @@ export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onClose, notice })
         <form onSubmit={handleSubmit} className="p-6 space-y-4">
           {tab === 'register' && (
             <>
+              <fieldset>
+                <legend className="block text-xs font-medium text-slate-700 mb-2">Register as</legend>
+                <div className="grid grid-cols-3 gap-2">
+                  {([
+                    ['PATIENT', 'Patient', UserIcon],
+                    ['DOCTOR', 'Doctor', Stethoscope],
+                    ['PHARMACY', 'Pharmacy', Building2],
+                  ] as const).map(([value, label, Icon]) => (
+                    <button
+                      type="button"
+                      key={value}
+                      onClick={() => setRole(value)}
+                      className={`min-h-16 px-2 py-2.5 border rounded-lg flex flex-col items-center justify-center gap-1 text-xs font-semibold transition-colors ${
+                        role === value
+                          ? 'border-brand-500 bg-brand-50 text-brand-700'
+                          : 'border-slate-200 bg-white text-slate-600 hover:border-slate-300 hover:bg-slate-50'
+                      }`}
+                    >
+                      <Icon className="w-4 h-4" />
+                      {label}
+                    </button>
+                  ))}
+                </div>
+              </fieldset>
+
               <div>
-                <label className="block text-xs font-medium text-slate-700 mb-1">Full Legal Name</label>
+                <label className="block text-xs font-medium text-slate-700 mb-1">
+                  {role === 'PATIENT' ? 'Full Legal Name' : role === 'DOCTOR' ? 'Doctor Name' : 'Pharmacy Owner Name'}
+                </label>
                 <div className="relative">
                   <UserIcon className="w-4 h-4 absolute left-3 top-3 text-slate-400" />
                   <input
                     type="text"
                     required
-                    placeholder="e.g. Dr. Rajesh Kumar"
+                    placeholder={role === 'DOCTOR' ? 'e.g. Dr. Rajesh Kumar' : 'Enter full name'}
                     value={name}
                     onChange={(e) => setName(e.target.value)}
                     className="w-full pl-9 pr-3 py-2 text-sm bg-white border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-brand-500/20 focus:border-brand-500"
@@ -153,6 +226,151 @@ export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onClose, notice })
                   />
                 </div>
               </div>
+
+              {role === 'DOCTOR' && (
+                <>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                    <div>
+                      <label className="block text-xs font-medium text-slate-700 mb-1">Medical License Number</label>
+                      <input
+                        type="text"
+                        required
+                        placeholder="e.g. TN-MED-12345"
+                        value={licenseNumber}
+                        onChange={(e) => setLicenseNumber(e.target.value)}
+                        className="w-full px-3 py-2 text-sm bg-white border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-brand-500/20 focus:border-brand-500"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-xs font-medium text-slate-700 mb-1">Specialization</label>
+                      <input
+                        type="text"
+                        required
+                        placeholder="e.g. Cardiology"
+                        value={specialization}
+                        onChange={(e) => setSpecialization(e.target.value)}
+                        className="w-full px-3 py-2 text-sm bg-white border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-brand-500/20 focus:border-brand-500"
+                      />
+                    </div>
+                  </div>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                    <div>
+                      <label className="block text-xs font-medium text-slate-700 mb-1">Hospital Name</label>
+                      <input
+                        type="text"
+                        required
+                        placeholder="Hospital or clinic name"
+                        value={hospitalName}
+                        onChange={(e) => setHospitalName(e.target.value)}
+                        className="w-full px-3 py-2 text-sm bg-white border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-brand-500/20 focus:border-brand-500"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-xs font-medium text-slate-700 mb-1">Hospital Registration Number</label>
+                      <input
+                        type="text"
+                        required
+                        placeholder="Hospital license number"
+                        value={hospitalRegistrationNumber}
+                        onChange={(e) => setHospitalRegistrationNumber(e.target.value)}
+                        className="w-full px-3 py-2 text-sm bg-white border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-brand-500/20 focus:border-brand-500"
+                      />
+                    </div>
+                  </div>
+                  <div>
+                    <label className="block text-xs font-medium text-slate-700 mb-1">Hospital Address</label>
+                    <input
+                      type="text"
+                      required
+                      placeholder="Full hospital address"
+                      value={hospitalAddress}
+                      onChange={(e) => setHospitalAddress(e.target.value)}
+                      className="w-full px-3 py-2 text-sm bg-white border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-brand-500/20 focus:border-brand-500"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-xs font-medium text-slate-700 mb-1">Hospital Contact Email</label>
+                    <input
+                      type="email"
+                      required
+                      placeholder="admin@hospital.org"
+                      value={hospitalContactEmail}
+                      onChange={(e) => setHospitalContactEmail(e.target.value)}
+                      className="w-full px-3 py-2 text-sm bg-white border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-brand-500/20 focus:border-brand-500"
+                    />
+                  </div>
+                </>
+              )}
+
+              {role === 'PHARMACY' && (
+                <>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                    <div>
+                      <label className="block text-xs font-medium text-slate-700 mb-1">Pharmacy Name</label>
+                      <input
+                        type="text"
+                        required
+                        placeholder="Registered pharmacy name"
+                        value={pharmacyName}
+                        onChange={(e) => setPharmacyName(e.target.value)}
+                        className="w-full px-3 py-2 text-sm bg-white border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-brand-500/20 focus:border-brand-500"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-xs font-medium text-slate-700 mb-1">Pharmacy License Number</label>
+                      <input
+                        type="text"
+                        required
+                        placeholder="e.g. TN-PHARM-12345"
+                        value={licenseNumber}
+                        onChange={(e) => setLicenseNumber(e.target.value)}
+                        className="w-full px-3 py-2 text-sm bg-white border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-brand-500/20 focus:border-brand-500"
+                      />
+                    </div>
+                  </div>
+                  <div>
+                    <label className="block text-xs font-medium text-slate-700 mb-1">Pharmacy Address</label>
+                    <input
+                      type="text"
+                      required
+                      placeholder="Full pharmacy address"
+                      value={pharmacyAddress}
+                      onChange={(e) => setPharmacyAddress(e.target.value)}
+                      className="w-full px-3 py-2 text-sm bg-white border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-brand-500/20 focus:border-brand-500"
+                    />
+                  </div>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                    <div>
+                      <label className="block text-xs font-medium text-slate-700 mb-1">Latitude</label>
+                      <input
+                        type="number"
+                        required
+                        step="any"
+                        min="-90"
+                        max="90"
+                        placeholder="11.0168"
+                        value={latitude}
+                        onChange={(e) => setLatitude(e.target.value)}
+                        className="w-full px-3 py-2 text-sm bg-white border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-brand-500/20 focus:border-brand-500"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-xs font-medium text-slate-700 mb-1">Longitude</label>
+                      <input
+                        type="number"
+                        required
+                        step="any"
+                        min="-180"
+                        max="180"
+                        placeholder="76.9558"
+                        value={longitude}
+                        onChange={(e) => setLongitude(e.target.value)}
+                        className="w-full px-3 py-2 text-sm bg-white border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-brand-500/20 focus:border-brand-500"
+                      />
+                    </div>
+                  </div>
+                </>
+              )}
             </>
           )}
 

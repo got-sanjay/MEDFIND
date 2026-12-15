@@ -1,3 +1,5 @@
+from pathlib import Path
+
 from pydantic import Field, computed_field
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
@@ -26,10 +28,8 @@ class Settings(BaseSettings):
     @computed_field
     @property
     def DATABASE_URL(self) -> str:
-        return (
-            f"oracle+oracledb://{self.ORACLE_USER}:{self.ORACLE_PASSWORD}"
-            f"@{self.ORACLE_HOST}:{self.ORACLE_PORT}/?service_name={self.ORACLE_SERVICE}"
-        )
+        database_path = Path(__file__).resolve().parents[2] / "medbliz.db"
+        return f"sqlite:///{database_path.as_posix()}"
 
     model_config = SettingsConfigDict(
         env_file=".env",

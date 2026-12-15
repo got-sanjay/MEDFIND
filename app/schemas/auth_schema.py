@@ -1,5 +1,5 @@
 from typing import Literal
-from pydantic import BaseModel, ConfigDict, EmailStr, Field
+from pydantic import BaseModel, ConfigDict, EmailStr, Field, model_validator
 
 
 class UserRegisterRequest(BaseModel):
@@ -30,11 +30,48 @@ class UserRegisterRequest(BaseModel):
         description="Plain-text password (minimum 8 characters)",
         examples=["SecurePassw0rd!"],
     )
-    role: Literal["PATIENT"] = Field(
+    role: Literal["PATIENT", "DOCTOR", "PHARMACY"] = Field(
         default="PATIENT",
-        description="Public registration is limited to patient accounts",
+        description="Public registration account role",
         examples=["PATIENT"],
     )
+    license_number: str | None = Field(default=None, min_length=2, max_length=100)
+    specialization: str | None = Field(default=None, min_length=2, max_length=100)
+    hospital_name: str | None = Field(default=None, min_length=2, max_length=150)
+    hospital_registration_number: str | None = Field(default=None, min_length=2, max_length=100)
+    hospital_address: str | None = Field(default=None, min_length=5, max_length=500)
+    hospital_contact_email: EmailStr | None = None
+    pharmacy_name: str | None = Field(default=None, min_length=2, max_length=150)
+    pharmacy_address: str | None = Field(default=None, min_length=5, max_length=500)
+    latitude: float | None = Field(default=None, ge=-90, le=90)
+    longitude: float | None = Field(default=None, ge=-180, le=180)
+
+    @model_validator(mode="after")
+    def validate_role_profile(self) -> "UserRegisterRequest":
+        if self.role == "DOCTOR":
+            required = (
+                "license_number",
+                "specialization",
+                "hospital_name",
+                "hospital_registration_number",
+                "hospital_address",
+                "hospital_contact_email",
+            )
+            missing = [name for name in required if getattr(self, name) is None]
+            if missing:
+                raise ValueError("Doctor registration requires license, specialization, and hospital details")
+        elif self.role == "PHARMACY":
+            required = (
+                "pharmacy_name",
+                "license_number",
+                "pharmacy_address",
+                "latitude",
+                "longitude",
+            )
+            missing = [name for name in required if getattr(self, name) is None]
+            if missing:
+                raise ValueError("Pharmacy registration requires name, license, address, and coordinates")
+        return self
 
 
 class UserLoginRequest(BaseModel):

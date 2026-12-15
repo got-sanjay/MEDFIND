@@ -278,7 +278,23 @@ export const api = {
     });
   },
 
-  register(data: { name: string; email: string; phone_number: string; password: string }): Promise<AuthResponse> {
+  register(data: {
+    name: string;
+    email: string;
+    phone_number: string;
+    password: string;
+    role: 'PATIENT' | 'DOCTOR' | 'PHARMACY';
+    license_number?: string;
+    specialization?: string;
+    hospital_name?: string;
+    hospital_registration_number?: string;
+    hospital_address?: string;
+    hospital_contact_email?: string;
+    pharmacy_name?: string;
+    pharmacy_address?: string;
+    latitude?: number;
+    longitude?: number;
+  }): Promise<AuthResponse> {
     return request<AuthResponse>('/auth/register', {
       method: 'POST',
       body: JSON.stringify(data),
