@@ -15,6 +15,7 @@ import {
   LocateFixed,
   XCircle,
 } from 'lucide-react';
+import { PasswordVisibilityToggle } from './ui/PasswordVisibilityToggle';
 
 interface AuthModalProps {
   isOpen: boolean;
@@ -28,6 +29,8 @@ export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onClose, notice })
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
+  const [passwordVisible, setPasswordVisible] = useState(false);
+  const [confirmPasswordVisible, setConfirmPasswordVisible] = useState(false);
   const [name, setName] = useState('');
   const [phone, setPhone] = useState('');
   const [role, setRole] = useState<'PATIENT' | 'DOCTOR' | 'PHARMACY'>('PATIENT');
@@ -46,6 +49,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onClose, notice })
   const [latitude, setLatitude] = useState('');
   const [longitude, setLongitude] = useState('');
   const [otpChannel, setOtpChannel] = useState<'email' | 'sms'>('email');
+  const [otpDestinationExpanded, setOtpDestinationExpanded] = useState(false);
   const [otpChallengeId, setOtpChallengeId] = useState<string | null>(null);
   const [otpDigits, setOtpDigits] = useState<string[]>(Array(6).fill(''));
   const [otpSecondsLeft, setOtpSecondsLeft] = useState<number | null>(null);
@@ -76,9 +80,18 @@ export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onClose, notice })
     if (otpChallengeId) otpInputRefs.current[0]?.focus();
   }, [otpChallengeId]);
 
+  useEffect(() => {
+    if (!isOpen) {
+      setPasswordVisible(false);
+      setConfirmPasswordVisible(false);
+    }
+  }, [isOpen]);
+
   if (!isOpen) return null;
 
   const otpCode = otpDigits.join('');
+  const otpDestination = (otpChannel === 'email' ? email : phone).trim();
+  const otpDestinationLabel = otpChannel === 'email' ? 'email address' : 'phone number';
   const passwordMatchState = !confirmPassword
     ? 'idle'
     : password === confirmPassword
@@ -310,7 +323,12 @@ export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onClose, notice })
         <div className="grid grid-cols-2 p-1.5 mx-6 mt-4 bg-slate-100 rounded-lg">
           <button
             type="button"
-            onClick={() => setTab('login')}
+            onClick={() => {
+              setTab('login');
+              setPasswordVisible(false);
+              setConfirmPasswordVisible(false);
+              setOtpDestinationExpanded(false);
+            }}
             className={`py-2 text-xs font-semibold rounded-md transition-all ${
               tab === 'login' ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-500 hover:text-slate-700'
             }`}
@@ -319,7 +337,12 @@ export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onClose, notice })
           </button>
           <button
             type="button"
-            onClick={() => setTab('register')}
+            onClick={() => {
+              setTab('register');
+              setPasswordVisible(false);
+              setConfirmPasswordVisible(false);
+              setOtpDestinationExpanded(false);
+            }}
             className={`py-2 text-xs font-semibold rounded-md transition-all ${
               tab === 'register' ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-500 hover:text-slate-700'
             }`}
@@ -650,11 +673,12 @@ export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onClose, notice })
           </div>
 
           <div>
-            <label className="block text-xs font-medium text-slate-700 mb-1">Password</label>
+            <label htmlFor="auth-password" className="block text-xs font-medium text-slate-700 mb-1">Password</label>
             <div className="relative">
               <KeyRound className="w-4 h-4 absolute left-3 top-3 text-slate-400" />
               <input
-                type="password"
+                id="auth-password"
+                type={passwordVisible ? 'text' : 'password'}
                 required
                 minLength={8}
                 maxLength={64}
@@ -662,7 +686,12 @@ export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onClose, notice })
                 placeholder="At least 8 characters"
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}
-                className="w-full pl-9 pr-3 py-2 text-sm bg-white border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-brand-500/20 focus:border-brand-500"
+                className="w-full pl-9 pr-11 py-2 text-sm bg-white border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-brand-500/20 focus:border-brand-500"
+              />
+              <PasswordVisibilityToggle
+                visible={passwordVisible}
+                fieldLabel="password"
+                onToggle={() => setPasswordVisible((visible) => !visible)}
               />
             </div>
           </div>
@@ -677,7 +706,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onClose, notice })
                   <KeyRound className="w-4 h-4 absolute left-3 top-3 text-slate-400" />
                   <input
                     id="confirm-password"
-                    type="password"
+                    type={confirmPasswordVisible ? 'text' : 'password'}
                     required
                     minLength={8}
                     maxLength={64}
@@ -690,13 +719,18 @@ export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onClose, notice })
                     }}
                     aria-invalid={passwordMatchState === 'mismatch'}
                     aria-describedby={confirmPassword ? 'password-match-feedback' : undefined}
-                    className={`w-full pl-9 pr-3 py-2 text-sm bg-white border rounded-lg focus:outline-none focus:ring-2 transition-colors ${
+                    className={`w-full pl-9 pr-11 py-2 text-sm bg-white border rounded-lg focus:outline-none focus:ring-2 transition-colors ${
                       passwordMatchState === 'match'
                         ? 'border-emerald-500 focus:border-emerald-500 focus:ring-emerald-500/20'
                         : passwordMatchState === 'mismatch'
                           ? 'border-red-400 focus:border-red-500 focus:ring-red-500/20'
                           : 'border-slate-200 focus:border-brand-500 focus:ring-brand-500/20'
                     }`}
+                  />
+                  <PasswordVisibilityToggle
+                    visible={confirmPasswordVisible}
+                    fieldLabel="confirm password"
+                    onToggle={() => setConfirmPasswordVisible((visible) => !visible)}
                   />
                 </div>
                 {passwordMatchState !== 'idle' && (
@@ -727,8 +761,12 @@ export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onClose, notice })
                     <button
                       type="button"
                       key={value}
+                      aria-pressed={otpChannel === value}
+                      aria-expanded={otpChannel === value && otpDestinationExpanded}
+                      aria-controls="otp-delivery-destination"
                       onClick={() => {
                         setOtpChannel(value);
+                        setOtpDestinationExpanded(true);
                         clearOtpState();
                         setSuccessMsg(null);
                       }}
@@ -741,6 +779,19 @@ export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onClose, notice })
                       {label}
                     </button>
                   ))}
+                </div>
+                <div id="otp-delivery-destination" hidden={!otpDestinationExpanded} className="mt-3 flex items-start gap-3 rounded-lg border border-slate-200 bg-slate-50 p-3">
+                  <span className="mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-slate-200 bg-white text-slate-500">
+                    {otpChannel === 'email'
+                      ? <Mail className="h-4 w-4" aria-hidden="true" />
+                      : <Phone className="h-4 w-4" aria-hidden="true" />}
+                  </span>
+                  <div className="min-w-0">
+                    <p className="text-xs text-slate-500">Verification code will be sent to</p>
+                    <p className="mt-0.5 break-all text-sm font-medium text-slate-800">
+                      {otpDestination || `Enter your ${otpDestinationLabel} above.`}
+                    </p>
+                  </div>
                 </div>
               </fieldset>
 

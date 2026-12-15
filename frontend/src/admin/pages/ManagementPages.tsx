@@ -2,6 +2,7 @@ import React, { FormEvent, useEffect, useState } from 'react';
 import { CheckCircle2, ChevronDown, ChevronLeft, ChevronRight, Info, KeyRound, MapPin, Pencil, Search, ShieldCheck, UserRound, UserX, XCircle } from 'lucide-react';
 import { api } from '../../services/api';
 import { useAuth } from '../../context/AuthContext';
+import { PasswordVisibilityToggle } from '../../components/ui/PasswordVisibilityToggle';
 import type {
   AdminDoctor,
   AdminOrder,
@@ -79,6 +80,7 @@ const RegionalAdminField: React.FC<{
 };
 
 const REGIONAL_ADMIN_INPUT_CLASS = 'w-full rounded-lg border border-slate-300 bg-white px-3 py-2.5 text-sm text-slate-900 transition focus:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-100';
+const REGIONAL_ADMIN_PASSWORD_INPUT_CLASS = 'w-full rounded-lg border border-slate-300 bg-white py-2.5 pl-3 pr-11 text-sm text-slate-900 transition focus:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-100';
 
 export const PrescriptionsPage: React.FC = () => {
   const [rows, setRows] = useState<AdminPrescription[]>([]);
@@ -244,6 +246,8 @@ export const UsersPage: React.FC = () => {
   const [creatingRegionalAdmin, setCreatingRegionalAdmin] = useState(false);
   const [regionalAdminPassword, setRegionalAdminPassword] = useState('');
   const [regionalAdminPasswordConfirmation, setRegionalAdminPasswordConfirmation] = useState('');
+  const [regionalAdminPasswordVisible, setRegionalAdminPasswordVisible] = useState(false);
+  const [regionalAdminConfirmationVisible, setRegionalAdminConfirmationVisible] = useState(false);
   const [regionalAdminFormOpen, setRegionalAdminFormOpen] = useState(false);
 
   const load = async () => {
@@ -301,6 +305,8 @@ export const UsersPage: React.FC = () => {
       formElement.reset();
       setRegionalAdminPassword('');
       setRegionalAdminPasswordConfirmation('');
+      setRegionalAdminPasswordVisible(false);
+      setRegionalAdminConfirmationVisible(false);
     } catch (e) {
       setRegionalAdminError(e instanceof Error ? e.message : 'Unable to create regional administrator');
     } finally {
@@ -326,7 +332,13 @@ export const UsersPage: React.FC = () => {
             aria-label={`${regionalAdminFormOpen ? 'Hide' : 'Show'} regional administrator form`}
             aria-expanded={regionalAdminFormOpen}
             aria-controls="regional-admin-form-panel"
-            onClick={() => setRegionalAdminFormOpen((open) => !open)}
+            onClick={() => {
+              if (regionalAdminFormOpen) {
+                setRegionalAdminPasswordVisible(false);
+                setRegionalAdminConfirmationVisible(false);
+              }
+              setRegionalAdminFormOpen((open) => !open);
+            }}
             className="inline-flex min-h-9 shrink-0 items-center gap-1.5 rounded-lg border border-slate-200 px-3 text-sm font-semibold text-slate-700 transition hover:bg-slate-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 focus-visible:ring-offset-1"
           >
             {regionalAdminFormOpen ? 'Hide' : 'Create'}
@@ -369,10 +381,24 @@ export const UsersPage: React.FC = () => {
               Sign-in credentials
             </legend>
             <RegionalAdminField id="regional-password" label="Password" helpText="Use 8–64 characters. The password is stored as a secure hash.">
-              <input id="regional-password" name="regional-password" type="password" autoComplete="new-password" required minLength={8} maxLength={64} value={regionalAdminPassword} onChange={(event) => setRegionalAdminPassword(event.target.value)} className={REGIONAL_ADMIN_INPUT_CLASS} />
+              <div className="relative">
+                <input id="regional-password" name="regional-password" type={regionalAdminPasswordVisible ? 'text' : 'password'} autoComplete="new-password" required minLength={8} maxLength={64} value={regionalAdminPassword} onChange={(event) => setRegionalAdminPassword(event.target.value)} className={REGIONAL_ADMIN_PASSWORD_INPUT_CLASS} />
+                <PasswordVisibilityToggle
+                  visible={regionalAdminPasswordVisible}
+                  fieldLabel="password"
+                  onToggle={() => setRegionalAdminPasswordVisible((visible) => !visible)}
+                />
+              </div>
             </RegionalAdminField>
             <RegionalAdminField id="regional-confirm-password" label="Confirm password" helpText="Re-enter the same password to confirm it.">
-              <input id="regional-confirm-password" name="regional-confirm-password" type="password" autoComplete="new-password" required minLength={8} maxLength={64} value={regionalAdminPasswordConfirmation} onChange={(event) => setRegionalAdminPasswordConfirmation(event.target.value)} className={REGIONAL_ADMIN_INPUT_CLASS} />
+              <div className="relative">
+                <input id="regional-confirm-password" name="regional-confirm-password" type={regionalAdminConfirmationVisible ? 'text' : 'password'} autoComplete="new-password" required minLength={8} maxLength={64} value={regionalAdminPasswordConfirmation} onChange={(event) => setRegionalAdminPasswordConfirmation(event.target.value)} className={REGIONAL_ADMIN_PASSWORD_INPUT_CLASS} />
+                <PasswordVisibilityToggle
+                  visible={regionalAdminConfirmationVisible}
+                  fieldLabel="confirm password"
+                  onToggle={() => setRegionalAdminConfirmationVisible((visible) => !visible)}
+                />
+              </div>
               {regionalAdminPasswordConfirmation && (
                 <p aria-live="polite" className={`mt-1.5 flex items-center gap-1.5 text-xs font-medium ${regionalAdminPassword === regionalAdminPasswordConfirmation ? 'text-emerald-700' : 'text-red-600'}`}>
                   {regionalAdminPassword === regionalAdminPasswordConfirmation
