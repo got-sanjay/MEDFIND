@@ -1,5 +1,5 @@
 import React, { FormEvent, useEffect, useState } from 'react';
-import { CheckCircle2, ChevronLeft, ChevronRight, Pencil, Search, ShieldCheck, UserX, XCircle } from 'lucide-react';
+import { CheckCircle2, ChevronDown, ChevronLeft, ChevronRight, Info, KeyRound, MapPin, Pencil, Search, ShieldCheck, UserRound, UserX, XCircle } from 'lucide-react';
 import { api } from '../../services/api';
 import { useAuth } from '../../context/AuthContext';
 import type {
@@ -45,6 +45,40 @@ const StatusBadge = ({ value }: { value: string | number }) => {
   const warning = ['PENDING', 'PLACED'].includes(text);
   return <span className={`rounded-full px-2 py-1 text-xs font-semibold ${active ? 'bg-emerald-50 text-emerald-700' : warning ? 'bg-amber-50 text-amber-700' : 'bg-slate-100 text-slate-600'}`}>{text}</span>;
 };
+
+const RegionalAdminField: React.FC<{
+  id: string;
+  label: string;
+  helpText: string;
+  children: React.ReactNode;
+}> = ({ id, label, helpText, children }) => {
+  const [showHelp, setShowHelp] = useState(false);
+  const helpId = `${id}-help`;
+
+  return (
+    <div className="min-w-0">
+      <div className="mb-1.5 flex items-center justify-between gap-2">
+        <label htmlFor={id} className="text-sm font-medium text-slate-700">{label}</label>
+        <button
+          type="button"
+          aria-label={`${showHelp ? 'Hide' : 'Show'} details for ${label}`}
+          aria-expanded={showHelp}
+          aria-controls={helpId}
+          onClick={() => setShowHelp((open) => !open)}
+          className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-md text-slate-500 transition hover:bg-slate-100 hover:text-slate-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 focus-visible:ring-offset-1"
+        >
+          <Info size={15} aria-hidden="true" />
+        </button>
+      </div>
+      {children}
+      <p id={helpId} hidden={!showHelp} role="note" className="mt-1.5 text-xs leading-5 text-slate-600">
+        {helpText}
+      </p>
+    </div>
+  );
+};
+
+const REGIONAL_ADMIN_INPUT_CLASS = 'w-full rounded-lg border border-slate-300 bg-white px-3 py-2.5 text-sm text-slate-900 transition focus:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-100';
 
 export const PrescriptionsPage: React.FC = () => {
   const [rows, setRows] = useState<AdminPrescription[]>([]);
@@ -210,6 +244,7 @@ export const UsersPage: React.FC = () => {
   const [creatingRegionalAdmin, setCreatingRegionalAdmin] = useState(false);
   const [regionalAdminPassword, setRegionalAdminPassword] = useState('');
   const [regionalAdminPasswordConfirmation, setRegionalAdminPasswordConfirmation] = useState('');
+  const [regionalAdminFormOpen, setRegionalAdminFormOpen] = useState(false);
 
   const load = async () => {
     setLoading(true); setError('');
@@ -275,31 +310,86 @@ export const UsersPage: React.FC = () => {
 
   return (
     <div className="space-y-4">
-      <section className="space-y-3 rounded-xl border border-slate-200 bg-white p-4">
-        <div>
-          <h2 className="text-lg font-bold text-slate-900">Create a regional administrator</h2>
-          <p className="mt-1 text-sm text-slate-600">They can review pharmacies and doctors assigned to one city and state. A temporary password is shown once.</p>
-        </div>
-        {regionalAdminError && <p role="alert" className="rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-700">{regionalAdminError}</p>}
-        <form onSubmit={createRegionalAdmin} className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-          <label className="text-sm font-medium">Name<input name="regional-name" required minLength={2} maxLength={100} className="mt-1 w-full rounded-lg border p-2"/></label>
-          <label className="text-sm font-medium">Email<input name="regional-email" required type="email" className="mt-1 w-full rounded-lg border p-2"/></label>
-          <label className="text-sm font-medium">Phone number<input name="regional-phone" required minLength={7} maxLength={20} className="mt-1 w-full rounded-lg border p-2"/></label>
-          <label className="text-sm font-medium">City<input name="regional-city" required minLength={2} maxLength={100} className="mt-1 w-full rounded-lg border p-2"/></label>
-          <label className="text-sm font-medium">State<input name="regional-state" required minLength={2} maxLength={100} className="mt-1 w-full rounded-lg border p-2"/></label>
-          <label className="text-sm font-medium">Password<input name="regional-password" type="password" autoComplete="new-password" required minLength={8} maxLength={64} value={regionalAdminPassword} onChange={(event) => setRegionalAdminPassword(event.target.value)} className="mt-1 w-full rounded-lg border p-2"/></label>
-          <label className="text-sm font-medium">Confirm password<input name="regional-confirm-password" type="password" autoComplete="new-password" required minLength={8} maxLength={64} value={regionalAdminPasswordConfirmation} onChange={(event) => setRegionalAdminPasswordConfirmation(event.target.value)} className="mt-1 w-full rounded-lg border p-2"/></label>
-          <div className="flex items-end">
-            <button type="submit" disabled={creatingRegionalAdmin || (regionalAdminPasswordConfirmation.length > 0 && regionalAdminPassword !== regionalAdminPasswordConfirmation)} className="w-full rounded-lg bg-blue-700 px-4 py-2 font-semibold text-white hover:bg-blue-800 disabled:cursor-wait disabled:opacity-60">
-              {creatingRegionalAdmin ? 'Creating…' : 'Create regional admin'}
-            </button>
+      <section className="rounded-xl border border-slate-200 bg-white p-5 sm:p-6">
+        <div className="mb-5 flex items-start justify-between gap-4 border-b border-slate-100 pb-4">
+          <div className="flex min-w-0 items-start gap-3">
+            <div className="mt-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-slate-50 text-slate-600">
+              <ShieldCheck size={18} aria-hidden="true" />
+            </div>
+            <div className="min-w-0">
+              <h2 className="text-lg font-bold text-slate-900">Create a regional administrator</h2>
+              <p className="mt-1 max-w-2xl text-sm leading-5 text-slate-600">Access is limited to pharmacies and doctors in the assigned city and state. Passwords are stored as secure hashes.</p>
+            </div>
           </div>
-          {regionalAdminPasswordConfirmation && (
-            <p aria-live="polite" className={`self-center text-xs font-medium ${regionalAdminPassword === regionalAdminPasswordConfirmation ? 'text-emerald-700' : 'text-red-600'}`}>
-              {regionalAdminPassword === regionalAdminPasswordConfirmation ? 'Passwords match.' : 'Passwords do not match.'}
-            </p>
-          )}
-        </form>
+          <button
+            type="button"
+            aria-label={`${regionalAdminFormOpen ? 'Hide' : 'Show'} regional administrator form`}
+            aria-expanded={regionalAdminFormOpen}
+            aria-controls="regional-admin-form-panel"
+            onClick={() => setRegionalAdminFormOpen((open) => !open)}
+            className="inline-flex min-h-9 shrink-0 items-center gap-1.5 rounded-lg border border-slate-200 px-3 text-sm font-semibold text-slate-700 transition hover:bg-slate-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 focus-visible:ring-offset-1"
+          >
+            {regionalAdminFormOpen ? 'Hide' : 'Create'}
+            <ChevronDown size={16} className={`transition-transform ${regionalAdminFormOpen ? 'rotate-180' : ''}`} aria-hidden="true" />
+          </button>
+        </div>
+        <div id="regional-admin-form-panel" hidden={!regionalAdminFormOpen} className="mt-5">
+          {regionalAdminError && <p role="alert" className="mb-4 rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-700">{regionalAdminError}</p>}
+          <form onSubmit={createRegionalAdmin} className="max-w-5xl space-y-5">
+          <fieldset className="grid min-w-0 gap-x-5 gap-y-4 sm:grid-cols-2 xl:grid-cols-3">
+            <legend className="mb-3 flex w-full items-center gap-2 border-b border-slate-100 pb-2 text-sm font-semibold text-slate-800 sm:col-span-2 xl:col-span-3">
+              <UserRound size={16} className="text-slate-500" aria-hidden="true" />
+              Administrator details
+            </legend>
+            <RegionalAdminField id="regional-name" label="Name" helpText="Enter the name that should appear in the administrator profile.">
+              <input id="regional-name" name="regional-name" required minLength={2} maxLength={100} className={REGIONAL_ADMIN_INPUT_CLASS} />
+            </RegionalAdminField>
+            <RegionalAdminField id="regional-email" label="Email" helpText="Enter the email address associated with this administrator account.">
+              <input id="regional-email" name="regional-email" required type="email" className={REGIONAL_ADMIN_INPUT_CLASS} />
+            </RegionalAdminField>
+            <RegionalAdminField id="regional-phone" label="Phone number" helpText="Enter a contact number for this administrator.">
+              <input id="regional-phone" name="regional-phone" required minLength={7} maxLength={20} className={REGIONAL_ADMIN_INPUT_CLASS} />
+            </RegionalAdminField>
+          </fieldset>
+          <fieldset className="grid min-w-0 gap-x-5 gap-y-4 border-t border-slate-100 pt-4 sm:grid-cols-2">
+            <legend className="mb-3 flex w-full items-center gap-2 border-b border-slate-100 pb-2 text-sm font-semibold text-slate-800 sm:col-span-2">
+              <MapPin size={16} className="text-slate-500" aria-hidden="true" />
+              Service area
+            </legend>
+            <RegionalAdminField id="regional-city" label="City" helpText="Pharmacy and doctor access is limited to records assigned to this city and state.">
+              <input id="regional-city" name="regional-city" required minLength={2} maxLength={100} className={REGIONAL_ADMIN_INPUT_CLASS} />
+            </RegionalAdminField>
+            <RegionalAdminField id="regional-state" label="State" helpText="Together with the city, this defines the administrator's service area.">
+              <input id="regional-state" name="regional-state" required minLength={2} maxLength={100} className={REGIONAL_ADMIN_INPUT_CLASS} />
+            </RegionalAdminField>
+          </fieldset>
+          <fieldset className="grid min-w-0 gap-x-5 gap-y-4 border-t border-slate-100 pt-4 sm:grid-cols-2">
+            <legend className="mb-3 flex w-full items-center gap-2 border-b border-slate-100 pb-2 text-sm font-semibold text-slate-800 sm:col-span-2">
+              <KeyRound size={16} className="text-slate-500" aria-hidden="true" />
+              Sign-in credentials
+            </legend>
+            <RegionalAdminField id="regional-password" label="Password" helpText="Use 8–64 characters. The password is stored as a secure hash.">
+              <input id="regional-password" name="regional-password" type="password" autoComplete="new-password" required minLength={8} maxLength={64} value={regionalAdminPassword} onChange={(event) => setRegionalAdminPassword(event.target.value)} className={REGIONAL_ADMIN_INPUT_CLASS} />
+            </RegionalAdminField>
+            <RegionalAdminField id="regional-confirm-password" label="Confirm password" helpText="Re-enter the same password to confirm it.">
+              <input id="regional-confirm-password" name="regional-confirm-password" type="password" autoComplete="new-password" required minLength={8} maxLength={64} value={regionalAdminPasswordConfirmation} onChange={(event) => setRegionalAdminPasswordConfirmation(event.target.value)} className={REGIONAL_ADMIN_INPUT_CLASS} />
+              {regionalAdminPasswordConfirmation && (
+                <p aria-live="polite" className={`mt-1.5 flex items-center gap-1.5 text-xs font-medium ${regionalAdminPassword === regionalAdminPasswordConfirmation ? 'text-emerald-700' : 'text-red-600'}`}>
+                  {regionalAdminPassword === regionalAdminPasswordConfirmation
+                    ? <CheckCircle2 size={14} aria-hidden="true" />
+                    : <XCircle size={14} aria-hidden="true" />}
+                  {regionalAdminPassword === regionalAdminPasswordConfirmation ? 'Passwords match.' : 'Passwords do not match.'}
+                </p>
+              )}
+            </RegionalAdminField>
+          </fieldset>
+            <div className="flex justify-end border-t border-slate-100 pt-4">
+              <button type="submit" disabled={creatingRegionalAdmin || (regionalAdminPasswordConfirmation.length > 0 && regionalAdminPassword !== regionalAdminPasswordConfirmation)} className="w-full rounded-lg bg-blue-700 px-5 py-2.5 text-sm font-semibold text-white transition hover:bg-blue-800 disabled:cursor-wait disabled:opacity-60 sm:w-auto sm:min-w-52">
+                {creatingRegionalAdmin ? 'Creating…' : 'Create regional admin'}
+              </button>
+            </div>
+          </form>
+        </div>
         {regionalAdmin && (
           <div role="status" className="rounded-lg border border-emerald-200 bg-emerald-50 p-3 text-sm text-emerald-900">
             <p className="font-semibold">{regionalAdmin.name} · {regionalAdmin.city}, {regionalAdmin.state}</p>

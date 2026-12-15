@@ -349,8 +349,14 @@ def create_regional_admin(
     phone_number = payload.phone_number.strip()
     city = payload.city.strip()
     state_name = payload.state.strip()
+    password = payload.password.get_secret_value()
+    confirmation = payload.confirm_password.get_secret_value()
     if len(city) < 2 or len(state_name) < 2:
         raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, "City and state must each contain at least two characters")
+    if not 8 <= len(password) <= 64:
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, "Password must be between 8 and 64 characters.")
+    if password != confirmation:
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, "Password and confirmation do not match.")
     duplicate = db.execute(
         select(User.user_id).where(
             or_(
@@ -366,7 +372,7 @@ def create_regional_admin(
         name=payload.name.strip(),
         email=email,
         phone_number=phone_number,
-        password_hash=get_password_hash(payload.password.get_secret_value()),
+        password_hash=get_password_hash(password),
         role="ADMIN",
         is_verified=1,
         is_active=1,

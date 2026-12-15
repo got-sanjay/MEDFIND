@@ -2,7 +2,7 @@ from datetime import date, datetime
 from decimal import Decimal
 from typing import Literal
 
-from pydantic import BaseModel, ConfigDict, EmailStr, Field, SecretStr, model_validator
+from pydantic import BaseModel, ConfigDict, EmailStr, Field, SecretStr
 
 
 class AdminIdentity(BaseModel):
@@ -103,14 +103,8 @@ class RegionalAdminCreateRequest(BaseModel):
     phone_number: str = Field(min_length=7, max_length=20)
     city: str = Field(min_length=2, max_length=100)
     state: str = Field(min_length=2, max_length=100)
-    password: SecretStr = Field(min_length=8, max_length=64)
-    confirm_password: SecretStr = Field(min_length=8, max_length=64)
-
-    @model_validator(mode="after")
-    def validate_passwords(self) -> "RegionalAdminCreateRequest":
-        if self.password.get_secret_value() != self.confirm_password.get_secret_value():
-            raise ValueError("Password and confirmation do not match")
-        return self
+    password: SecretStr
+    confirm_password: SecretStr
 
 
 class RegionalAdminCreateResponse(BaseModel):
