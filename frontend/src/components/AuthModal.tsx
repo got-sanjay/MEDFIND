@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { useAuth } from '../context/AuthContext';
 import { api } from '../services/api';
 import {
@@ -7,11 +7,13 @@ import {
   User as UserIcon,
   Phone,
   Check,
+  CheckCircle2,
   AlertCircle,
   X,
   Stethoscope,
   Building2,
   LocateFixed,
+  XCircle,
 } from 'lucide-react';
 
 interface AuthModalProps {
@@ -41,8 +43,10 @@ export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onClose, notice })
   const [longitude, setLongitude] = useState('');
   const [otpChannel, setOtpChannel] = useState<'email' | 'sms'>('email');
   const [otpChallengeId, setOtpChallengeId] = useState<string | null>(null);
-  const [otpCode, setOtpCode] = useState('');
-  const [otpExpiresIn, setOtpExpiresIn] = useState<number | null>(null);
+  const [otpDigits, setOtpDigits] = useState<string[]>(Array(6).fill(''));
+  const [otpSecondsLeft, setOtpSecondsLeft] = useState<number | null>(null);
+  const [otpInvalidMessage, setOtpInvalidMessage] = useState<string | null>(null);
+  const otpInputRefs = useRef<Array<HTMLInputElement | null>>([]);
   const [resendSeconds, setResendSeconds] = useState(0);
   const [isLocating, setIsLocating] = useState(false);
   const [locationMessage, setLocationMessage] = useState<string | null>(null);
@@ -56,7 +60,83 @@ export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onClose, notice })
     return () => window.clearTimeout(timer);
   }, [resendSeconds]);
 
+  useEffect(() => {
+    if (otpSecondsLeft === null || otpSecondsLeft <= 0) return;
+    const timer = window.setTimeout(() => setOtpSecondsLeft((seconds) => (
+      seconds === null ? null : Math.max(0, seconds - 1)
+    )), 1000);
+    return () => window.clearTimeout(timer);
+  }, [otpSecondsLeft]);
+
+  useEffect(() => {
+    if (otpChallengeId) otpInputRefs.current[0]?.focus();
+  }, [otpChallengeId]);
+
   if (!isOpen) return null;
+
+  const otpCode = otpDigits.join('');
+  const passwordMatchState = !confirmPassword
+    ? 'idle'
+    : password === confirmPassword
+      ? 'match'
+      : 'mismatch';
+  const otpExpired = otpChallengeId !== null && otpSecondsLeft === 0;
+  const otpFeedback = otpInvalidMessage ?? (otpExpired ? 'This code expired. Request a new one.' : null);
+  const otpCountdown = otpSecondsLeft === null
+    ? null
+    : `${String(Math.floor(otpSecondsLeft / 60)).padStart(2, '0')}:${String(otpSecondsLeft % 60).padStart(2, '0')}`;
+
+  const clearOtpState = () => {
+    setOtpChallengeId(null);
+    setOtpDigits(Array(6).fill(''));
+    setOtpSecondsLeft(null);
+    setResendSeconds(0);
+    setOtpInvalidMessage(null);
+  };
+
+  const handleOtpInput = (index: number, rawValue: string) => {
+    const digits = rawValue.replace(/\D/g, '');
+    if (!digits) {
+      if (!rawValue) {
+        setOtpDigits((current) => current.map((digit, position) => position === index ? '' : digit));
+      }
+      setOtpInvalidMessage(null);
+      return;
+    }
+
+    const acceptedDigits = digits.slice(0, 6 - index).split('');
+    setOtpDigits((current) => {
+      const next = [...current];
+      acceptedDigits.forEach((digit, offset) => {
+        next[index + offset] = digit;
+      });
+      return next;
+    });
+    setOtpInvalidMessage(null);
+    otpInputRefs.current[Math.min(index + acceptedDigits.length, 5)]?.focus();
+  };
+
+  const handleOtpPaste = (event: React.ClipboardEvent<HTMLInputElement>, index: number) => {
+    const pastedDigits = event.clipboardData.getData('text').replace(/\D/g, '').slice(0, 6 - index);
+    if (!pastedDigits) return;
+    event.preventDefault();
+    handleOtpInput(index, pastedDigits);
+  };
+
+  const handleOtpKeyDown = (event: React.KeyboardEvent<HTMLInputElement>, index: number) => {
+    if (event.key === 'ArrowLeft' && index > 0) {
+      event.preventDefault();
+      otpInputRefs.current[index - 1]?.focus();
+    } else if (event.key === 'ArrowRight' && index < 5) {
+      event.preventDefault();
+      otpInputRefs.current[index + 1]?.focus();
+    } else if (event.key === 'Backspace' && !otpDigits[index] && index > 0) {
+      event.preventDefault();
+      setOtpDigits((current) => current.map((digit, position) => position === index - 1 ? '' : digit));
+      otpInputRefs.current[index - 1]?.focus();
+      setOtpInvalidMessage(null);
+    }
+  };
 
   const detectPharmacyLocation = () => {
     setLocationMessage(null);
@@ -96,8 +176,9 @@ export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onClose, notice })
         phone_number: phone,
       });
       setOtpChallengeId(challenge.challenge_id);
-      setOtpExpiresIn(challenge.expires_in_seconds);
-      setOtpCode('');
+      setOtpSecondsLeft(challenge.expires_in_seconds);
+      setOtpDigits(Array(6).fill(''));
+      setOtpInvalidMessage(null);
       setResendSeconds(challenge.resend_after_seconds);
       setSuccessMsg(
         `Verification code sent to your ${otpChannel === 'email' ? 'email address' : 'phone number'}.`
@@ -116,6 +197,11 @@ export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onClose, notice })
 
     if (tab === 'register' && password !== confirmPassword) {
       setErrorMsg('Passwords do not match. Re-enter your password and confirmation.');
+      return;
+    }
+
+    if (tab === 'register' && otpChallengeId && otpExpired) {
+      setOtpInvalidMessage('This code expired. Request a new one.');
       return;
     }
 
@@ -179,7 +265,12 @@ export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onClose, notice })
         }, 800);
       }
     } catch (err) {
-      setErrorMsg(err instanceof Error ? err.message : 'Authentication failed.');
+      const message = err instanceof Error ? err.message : 'Authentication failed.';
+      if (tab === 'register' && /verification code|otp/i.test(message)) {
+        setOtpInvalidMessage(/incorrect|invalid/i.test(message) ? 'Invalid OTP. Please try again.' : message);
+      } else {
+        setErrorMsg(message);
+      }
     } finally {
       setLoading(false);
     }
@@ -305,13 +396,10 @@ export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onClose, notice })
                     required
                     placeholder="+91 98421 00000"
                     value={phone}
-                      onChange={(e) => {
-                        setPhone(e.target.value);
-                        setOtpChallengeId(null);
-                        setOtpCode('');
-                        setOtpExpiresIn(null);
-                        setResendSeconds(0);
-                      }}
+                    onChange={(e) => {
+                      setPhone(e.target.value);
+                      clearOtpState();
+                    }}
                     className="w-full pl-9 pr-3 py-2 text-sm bg-white border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-brand-500/20 focus:border-brand-500"
                   />
                 </div>
@@ -490,10 +578,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onClose, notice })
                 value={email}
                 onChange={(e) => {
                   setEmail(e.target.value);
-                  setOtpChallengeId(null);
-                  setOtpCode('');
-                  setOtpExpiresIn(null);
-                  setResendSeconds(0);
+                  clearOtpState();
                 }}
                 className="w-full pl-9 pr-3 py-2 text-sm bg-white border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-brand-500/20 focus:border-brand-500"
               />
@@ -521,10 +606,13 @@ export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onClose, notice })
           {tab === 'register' && (
             <>
               <div>
-                <label className="block text-xs font-medium text-slate-700 mb-1">Confirm password</label>
+                <label htmlFor="confirm-password" className="block text-xs font-medium text-slate-700 mb-1">
+                  Confirm password
+                </label>
                 <div className="relative">
                   <KeyRound className="w-4 h-4 absolute left-3 top-3 text-slate-400" />
                   <input
+                    id="confirm-password"
                     type="password"
                     required
                     minLength={8}
@@ -532,10 +620,37 @@ export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onClose, notice })
                     autoComplete="new-password"
                     placeholder="Re-enter your password"
                     value={confirmPassword}
-                    onChange={(e) => setConfirmPassword(e.target.value)}
-                    className="w-full pl-9 pr-3 py-2 text-sm bg-white border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-brand-500/20 focus:border-brand-500"
+                    onChange={(e) => {
+                      setConfirmPassword(e.target.value);
+                      setErrorMsg(null);
+                    }}
+                    aria-invalid={passwordMatchState === 'mismatch'}
+                    aria-describedby={confirmPassword ? 'password-match-feedback' : undefined}
+                    className={`w-full pl-9 pr-3 py-2 text-sm bg-white border rounded-lg focus:outline-none focus:ring-2 transition-colors ${
+                      passwordMatchState === 'match'
+                        ? 'border-emerald-500 focus:border-emerald-500 focus:ring-emerald-500/20'
+                        : passwordMatchState === 'mismatch'
+                          ? 'border-red-400 focus:border-red-500 focus:ring-red-500/20'
+                          : 'border-slate-200 focus:border-brand-500 focus:ring-brand-500/20'
+                    }`}
                   />
                 </div>
+                {passwordMatchState !== 'idle' && (
+                  <p
+                    key={passwordMatchState}
+                    id="password-match-feedback"
+                    data-state={passwordMatchState}
+                    aria-live="polite"
+                    className={`auth-password-feedback mt-1.5 flex items-center gap-1.5 text-xs font-medium ${
+                      passwordMatchState === 'match' ? 'text-emerald-700' : 'text-red-600'
+                    }`}
+                  >
+                    {passwordMatchState === 'match'
+                      ? <CheckCircle2 className="h-4 w-4" aria-hidden="true" />
+                      : <XCircle className="h-4 w-4" aria-hidden="true" />}
+                    {passwordMatchState === 'match' ? 'Passwords match.' : 'Passwords don’t match.'}
+                  </p>
+                )}
               </div>
 
               <fieldset>
@@ -550,10 +665,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onClose, notice })
                       key={value}
                       onClick={() => {
                         setOtpChannel(value);
-                        setOtpChallengeId(null);
-                        setOtpCode('');
-                        setOtpExpiresIn(null);
-                        setResendSeconds(0);
+                        clearOtpState();
                         setSuccessMsg(null);
                       }}
                       className={`rounded-lg border px-3 py-2 text-sm font-medium transition-colors ${
@@ -570,34 +682,65 @@ export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onClose, notice })
 
               {otpChallengeId && (
                 <div>
-                  <label htmlFor="registration-otp" className="block text-xs font-medium text-slate-700 mb-1">
+                  <p id="registration-otp-label" className="block text-xs font-medium text-slate-700 mb-1">
                     Verification code
-                  </label>
-                  <input
-                    id="registration-otp"
-                    type="text"
-                    inputMode="numeric"
-                    autoComplete="one-time-code"
-                    pattern="[0-9]{6}"
-                    maxLength={6}
-                    required
-                    placeholder="Enter the 6-digit code"
-                    value={otpCode}
-                    onChange={(e) => setOtpCode(e.target.value.replace(/\D/g, '').slice(0, 6))}
-                    className="w-full px-3 py-2 text-sm bg-white border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-brand-500/20 focus:border-brand-500"
-                  />
-                  <p className="mt-1 text-xs text-slate-500">
-                    Check your {otpChannel === 'email' ? 'email inbox' : 'SMS messages'}.
-                    {otpExpiresIn !== null && ` The code expires in ${Math.ceil(otpExpiresIn / 60)} minutes.`}
                   </p>
-                  <button
-                    type="button"
-                    onClick={() => void requestRegistrationCode()}
-                    disabled={loading || resendSeconds > 0}
-                    className="mt-2 text-xs font-semibold text-brand-700 underline underline-offset-2 hover:text-brand-800 disabled:cursor-not-allowed disabled:text-slate-400"
+                  <p className="mb-3 text-xs text-slate-500">
+                    Enter the 6-digit code sent to your {otpChannel === 'email' ? 'email address' : 'phone'}.
+                  </p>
+                  <div
+                    role="group"
+                    aria-labelledby="registration-otp-label"
+                    aria-describedby="registration-otp-help"
+                    className="grid max-w-md grid-cols-6 gap-2 sm:gap-3"
                   >
-                    {resendSeconds > 0 ? `Resend code in ${resendSeconds}s` : 'Resend code'}
-                  </button>
+                    {Array.from({ length: 6 }, (_, index) => (
+                      <input
+                        key={index}
+                        ref={(element) => { otpInputRefs.current[index] = element; }}
+                        type="text"
+                        inputMode="numeric"
+                        autoComplete={index === 0 ? 'one-time-code' : 'off'}
+                        pattern="[0-9]"
+                        maxLength={index === 0 ? 6 : 1}
+                        required
+                        aria-label={`Digit ${index + 1} of 6`}
+                        aria-invalid={Boolean(otpFeedback)}
+                        value={otpDigits[index]}
+                        onChange={(event) => handleOtpInput(index, event.target.value)}
+                        onKeyDown={(event) => handleOtpKeyDown(event, index)}
+                        onPaste={(event) => handleOtpPaste(event, index)}
+                        className={`auth-otp-digit h-12 w-full min-w-0 rounded-xl border bg-white text-center text-lg font-semibold text-slate-900 outline-none transition-[border-color,box-shadow,background-color] duration-150 focus:ring-4 sm:h-14 ${
+                          otpFeedback
+                            ? 'border-red-300 bg-red-50 focus:border-brand-500 focus:ring-brand-500/15'
+                            : otpDigits[index]
+                              ? 'border-brand-300 focus:border-brand-500 focus:ring-brand-500/15'
+                              : 'border-slate-200 focus:border-brand-500 focus:ring-brand-500/15'
+                        }`}
+                      />
+                    ))}
+                  </div>
+                  {otpFeedback && (
+                    <p role="alert" className="mt-2 flex items-center gap-1.5 text-sm font-medium text-red-600">
+                      <XCircle className="h-4 w-4 shrink-0" aria-hidden="true" />
+                      {otpFeedback}
+                    </p>
+                  )}
+                  <div id="registration-otp-help" className="mt-3 flex flex-wrap items-center justify-between gap-2">
+                    <p className="text-xs text-slate-500">
+                      {otpCountdown !== null && (
+                        <>Code expires in <span className="font-semibold tabular-nums text-slate-700">{otpCountdown}</span></>
+                      )}
+                    </p>
+                    <button
+                      type="button"
+                      onClick={() => void requestRegistrationCode()}
+                      disabled={loading || resendSeconds > 0}
+                      className="text-xs font-semibold text-brand-700 underline underline-offset-2 hover:text-brand-800 disabled:cursor-not-allowed disabled:text-slate-400"
+                    >
+                      {resendSeconds > 0 ? `Resend code in ${resendSeconds}s` : 'Resend code'}
+                    </button>
+                  </div>
                 </div>
               )}
             </>
