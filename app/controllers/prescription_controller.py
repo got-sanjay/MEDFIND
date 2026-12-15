@@ -11,14 +11,14 @@ from fastapi import (
     UploadFile,
     status,
 )
-from sqlalchemy import func, select
+from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session, selectinload
 
 from app.core.security import get_current_user, require_role
 from app.database import get_db
 from app.models.order import Prescription, VerificationLog
 from app.models.regional_admin import RegionalAdminScope
-from app.models.user import Doctor, User
+from app.models.user import Doctor, Hospital, User
 from app.services.ocr_service import (
     InvalidPrescriptionFile,
     OCRProcessingError,
@@ -26,7 +26,9 @@ from app.services.ocr_service import (
     extract_prescription_text,
 )
 from app.schemas.prescription_schema import (
+    AvailableDoctorResponse,
     PrescriptionPaginationResponse,
+    PrescriptionDoctorAssignmentRequest,
     PrescriptionResponse,
     PrescriptionVerificationUpdateRequest,
 )
@@ -126,6 +128,50 @@ def upload_prescription(
 
 
 @router.get(
+    "/available-doctors",
+    response_model=list[AvailableDoctorResponse],
+    status_code=status.HTTP_200_OK,
+    summary="Search active, verified doctors for prescription review",
+)
+def get_available_doctors(
+    search: str | None = Query(default=None, max_length=150),
+    limit: int = Query(default=100, ge=1, le=100),
+    current_user: User = Depends(require_role(["PATIENT"])),
+    db: Session = Depends(get_db),
+) -> list[AvailableDoctorResponse]:
+    statement = (
+        select(Doctor)
+        .join(User, User.user_id == Doctor.user_id)
+        .join(Hospital, Hospital.hospital_id == Doctor.hospital_id)
+        .options(selectinload(Doctor.user), selectinload(Doctor.hospital))
+        .where(User.is_active == 1, User.is_verified == 1)
+    )
+    search_term = search.strip() if search else ""
+    if search_term:
+        pattern = f"%{search_term.lower()}%"
+        statement = statement.where(
+            or_(
+                func.lower(User.name).like(pattern),
+                func.lower(Doctor.specialization).like(pattern),
+                func.lower(Hospital.hospital_name).like(pattern),
+            )
+        )
+
+    doctors = db.execute(statement.order_by(User.name, Doctor.doctor_id).limit(limit)).unique().scalars().all()
+    return [
+        AvailableDoctorResponse(
+            doctor_id=doctor.doctor_id,
+            name=doctor.user.name,
+            specialization=doctor.specialization,
+            hospital_name=doctor.hospital.hospital_name,
+            hospital_city=doctor.hospital.city,
+            hospital_state=doctor.hospital.state,
+        )
+        for doctor in doctors
+    ]
+
+
+@router.get(
     "",
     response_model=PrescriptionPaginationResponse,
     status_code=status.HTTP_200_OK,
@@ -138,10 +184,14 @@ def get_prescriptions(
     ),
     page: int = Query(default=1, ge=1, description="Page number"),
     limit: int = Query(default=20, ge=1, le=100, description="Items per page"),
+    reviewed_by_me: bool = Query(default=False, description="For doctors, include prescriptions reviewed by the current doctor"),
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ) -> PrescriptionPaginationResponse:
-    base_stmt = select(Prescription).options(selectinload(Prescription.verification_logs))
+    base_stmt = select(Prescription).options(
+        selectinload(Prescription.verification_logs),
+        selectinload(Prescription.assigned_doctor_profile).selectinload(Doctor.user),
+    )
     count_stmt = select(func.count(Prescription.prescription_id))
 
     # Role-based query filtering
@@ -151,7 +201,27 @@ def get_prescriptions(
         count_stmt = count_stmt.where(Prescription.patient_id == current_user.user_id)
 
     elif current_user.role == "DOCTOR":
-        pass
+        doctor_id = db.execute(
+            select(Doctor.doctor_id).where(Doctor.user_id == current_user.user_id)
+        ).scalar_one_or_none()
+        if doctor_id is None:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail="Doctor profile not found for authenticated user",
+            )
+
+        if reviewed_by_me:
+            doctor_prescriptions = select(VerificationLog.prescription_id).where(
+                VerificationLog.doctor_id == doctor_id
+            )
+            visibility_filter = Prescription.prescription_id.in_(doctor_prescriptions)
+        else:
+            visibility_filter = or_(
+                Prescription.assigned_doctor_id == doctor_id,
+                Prescription.assigned_doctor_id.is_(None),
+            )
+        base_stmt = base_stmt.where(visibility_filter)
+        count_stmt = count_stmt.where(visibility_filter)
 
     elif current_user.role == "ADMIN":
         if db.get(RegionalAdminScope, current_user.user_id):
@@ -196,6 +266,60 @@ def get_prescriptions(
 
 
 @router.patch(
+    "/{prescription_id}/doctor",
+    response_model=PrescriptionResponse,
+    status_code=status.HTTP_200_OK,
+    summary="Assign a pending prescription to an available doctor (PATIENT only)",
+)
+def assign_prescription_doctor(
+    prescription_id: int,
+    assignment: PrescriptionDoctorAssignmentRequest,
+    current_user: User = Depends(require_role(["PATIENT"])),
+    db: Session = Depends(get_db),
+) -> PrescriptionResponse:
+    prescription = db.execute(
+        select(Prescription).where(Prescription.prescription_id == prescription_id)
+    ).scalar_one_or_none()
+    if prescription is None or prescription.patient_id != current_user.user_id:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Prescription not found",
+        )
+    if prescription.cv_verification_status != "PENDING":
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="Only readable prescriptions awaiting review can be assigned to a doctor.",
+        )
+
+    doctor = db.execute(
+        select(Doctor)
+        .join(User, User.user_id == Doctor.user_id)
+        .where(
+            Doctor.doctor_id == assignment.doctor_id,
+            User.is_active == 1,
+            User.is_verified == 1,
+        )
+    ).scalar_one_or_none()
+    if doctor is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="The selected doctor is not available for prescription review.",
+        )
+
+    prescription.assigned_doctor_id = doctor.doctor_id
+    db.commit()
+    updated = db.execute(
+        select(Prescription)
+        .options(
+            selectinload(Prescription.verification_logs),
+            selectinload(Prescription.assigned_doctor_profile).selectinload(Doctor.user),
+        )
+        .where(Prescription.prescription_id == prescription_id)
+    ).scalar_one()
+    return PrescriptionResponse.model_validate(updated)
+
+
+@router.patch(
     "/{prescription_id}/verifications",
     response_model=PrescriptionResponse,
     status_code=status.HTTP_200_OK,
@@ -227,6 +351,14 @@ def verify_prescription(
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
             detail=f"Prescription with ID {prescription_id} not found",
+        )
+    if (
+        prescription.assigned_doctor_id is not None
+        and prescription.assigned_doctor_id != doctor.doctor_id
+    ):
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="This prescription is assigned to another doctor.",
         )
 
     # 3. Update Prescription status

@@ -1,5 +1,6 @@
 import {
   AuthResponse,
+  AvailableDoctor,
   DeliveryAddress,
   InventoryItem,
   InventoryImportMedicineProposal,
@@ -416,9 +417,24 @@ export const api = {
     return request<MedicineSuggestion[]>(`/medicines/suggestions?${search.toString()}`, { signal });
   },
 
-  async getPrescriptions(): Promise<Prescription[]> {
-    const data = await request<{ results: Prescription[] }>('/prescriptions?page=1&limit=100');
+  async getPrescriptions(options: { reviewedByMe?: boolean } = {}): Promise<Prescription[]> {
+    const query = new URLSearchParams({ page: '1', limit: '100' });
+    if (options.reviewedByMe) query.set('reviewed_by_me', 'true');
+    const data = await request<{ results: Prescription[] }>(`/prescriptions?${query.toString()}`);
     return data.results;
+  },
+
+  getAvailableDoctors(search = '', signal?: AbortSignal): Promise<AvailableDoctor[]> {
+    const query = new URLSearchParams({ limit: '100' });
+    if (search.trim()) query.set('search', search.trim());
+    return request<AvailableDoctor[]>(`/prescriptions/available-doctors?${query.toString()}`, { signal });
+  },
+
+  assignPrescriptionDoctor(prescriptionId: number, doctorId: number): Promise<Prescription> {
+    return request<Prescription>(`/prescriptions/${prescriptionId}/doctor`, {
+      method: 'PATCH',
+      body: JSON.stringify({ doctor_id: doctorId }),
+    });
   },
 
   uploadPrescription(file: File): Promise<Prescription> {

@@ -20,6 +20,7 @@ import {
   X,
 } from 'lucide-react';
 import { Logo } from './Logo';
+import { DoctorAssignmentPicker } from './DoctorAssignmentPicker';
 
 interface CartModalProps {
   isOpen: boolean;
@@ -118,6 +119,7 @@ export const CartModal: React.FC<CartModalProps> = ({ isOpen, onClose }) => {
   const [addressDraft, setAddressDraft] = useState<DeliveryAddressDraft>(emptyAddressDraft);
   const [addressSaving, setAddressSaving] = useState(false);
   const [prescriptions, setPrescriptions] = useState<Prescription[]>([]);
+  const [prescriptionForReview, setPrescriptionForReview] = useState<Prescription | null>(null);
   const [selectedPrescriptionId, setSelectedPrescriptionId] = useState<number | null>(null);
   const [prescriptionsLoading, setPrescriptionsLoading] = useState(false);
   const [uploadingPrescription, setUploadingPrescription] = useState(false);
@@ -177,6 +179,7 @@ export const CartModal: React.FC<CartModalProps> = ({ isOpen, onClose }) => {
     setErrorMessage(null);
     setNoticeMessage(null);
     setOrderConfirmed(null);
+    setPrescriptionForReview(null);
     setPrescriptionAcknowledged(false);
     setProfileLoaded(false);
     setProfileEditing(false);
@@ -377,11 +380,15 @@ export const CartModal: React.FC<CartModalProps> = ({ isOpen, onClose }) => {
     setNoticeMessage(null);
     try {
       const uploaded = await api.uploadPrescription(file);
+      setPrescriptions((current) => [uploaded, ...current]);
       if (uploaded.cv_verification_status === 'PASSED') {
-        setPrescriptions((current) => [uploaded, ...current]);
         setSelectedPrescriptionId(uploaded.prescription_id);
         setNoticeMessage(`Prescription #${uploaded.prescription_id} passed verification and is ready to attach.`);
+      } else if (uploaded.cv_verification_status === 'PENDING') {
+        setPrescriptionForReview(uploaded);
+        setNoticeMessage(`Prescription #${uploaded.prescription_id} is ready for a doctor to review.`);
       } else {
+        setPrescriptionForReview(null);
         setNoticeMessage(
           `Prescription #${uploaded.prescription_id} was uploaded. It must pass verification before a scheduled medicine can be ordered.`,
         );
@@ -810,6 +817,23 @@ export const CartModal: React.FC<CartModalProps> = ({ isOpen, onClose }) => {
                               <small>JPG, PNG, WEBP or PDF</small>
                             </button>
                           </div>
+                          {prescriptionForReview && (
+                            <DoctorAssignmentPicker
+                              key={prescriptionForReview.prescription_id}
+                              prescription={prescriptionForReview}
+                              onAssigned={(updated) => {
+                                setPrescriptionForReview(updated);
+                                setPrescriptions((current) =>
+                                  current.map((prescription) =>
+                                    prescription.prescription_id === updated.prescription_id
+                                      ? updated
+                                      : prescription,
+                                  ),
+                                );
+                                setNoticeMessage(`Review requested from ${updated.assigned_doctor_name}.`);
+                              }}
+                            />
+                          )}
                           <label className="checkout-prescription-select">
                             Select an approved prescription
                             {prescriptionsLoading ? (

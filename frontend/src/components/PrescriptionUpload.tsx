@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { api } from '../services/api';
 import { Prescription } from '../types';
+import { DoctorAssignmentPicker } from './DoctorAssignmentPicker';
 import {
   UploadCloud,
   FileCheck,
@@ -62,6 +63,15 @@ export const PrescriptionUpload: React.FC = () => {
     } finally {
       setUploading(false);
     }
+  };
+
+  const handleDoctorAssigned = (updated: Prescription) => {
+    setLatestProcessed(updated);
+    setPrescriptions((current) =>
+      current.map((prescription) =>
+        prescription.prescription_id === updated.prescription_id ? updated : prescription,
+      ),
+    );
   };
 
   return (
@@ -136,7 +146,7 @@ export const PrescriptionUpload: React.FC = () => {
         </div>
 
         {/* Right OCR Live Breakdown Card */}
-        <div className="lg:col-span-7 bg-white border border-slate-200 rounded-2xl p-6 shadow-sm">
+        <div id="prescription-review-panel" className="lg:col-span-7 bg-white border border-slate-200 rounded-2xl p-6 shadow-sm">
           <div className="flex items-center justify-between pb-3 border-b border-slate-100">
             <div className="flex items-center gap-2">
               <Scan className="w-4 h-4 text-brand-600" />
@@ -186,7 +196,7 @@ export const PrescriptionUpload: React.FC = () => {
                     {latestProcessed.cv_verification_status === 'PENDING' && (
                       <span className="inline-flex items-center gap-1 text-xs font-bold text-amber-700 bg-amber-100/70 px-2 py-0.5 rounded border border-amber-300">
                         <Clock className="w-3.5 h-3.5 text-amber-600" />
-                        QUEUED FOR CLINICAL REVIEW
+                        READY FOR DOCTOR REVIEW
                       </span>
                     )}
                     {latestProcessed.cv_verification_status === 'FLAGGED_SUSPICIOUS' && (
@@ -206,6 +216,14 @@ export const PrescriptionUpload: React.FC = () => {
 
                 <span className="text-xs font-mono text-slate-400">{latestProcessed.uploaded_at}</span>
               </div>
+
+              {latestProcessed.cv_verification_status === 'PENDING' && (
+                <DoctorAssignmentPicker
+                  key={latestProcessed.prescription_id}
+                  prescription={latestProcessed}
+                  onAssigned={handleDoctorAssigned}
+                />
+              )}
 
               {/* Extracted Entity Badges */}
               <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
@@ -367,10 +385,33 @@ export const PrescriptionUpload: React.FC = () => {
                     <span>•</span>
                     <span>{rx.uploaded_at}</span>
                   </div>
+                  {rx.assigned_doctor_name && (
+                    <p className="mt-1 text-[11px] text-slate-600">
+                      Review requested from {rx.assigned_doctor_name}
+                    </p>
+                  )}
                 </div>
               </div>
 
               <div className="flex items-center gap-2 shrink-0 md:self-center">
+                {rx.cv_verification_status === 'PENDING' && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setLatestProcessed(rx);
+                      window.requestAnimationFrame(() => {
+                        document.getElementById('prescription-review-panel')?.scrollIntoView({
+                          behavior: 'smooth',
+                          block: 'start',
+                        });
+                      });
+                    }}
+                    className="px-3 py-1.5 text-xs font-semibold text-blue-700 bg-blue-50 border border-blue-200 rounded-lg hover:bg-blue-100 flex items-center gap-1.5"
+                  >
+                    <Stethoscope className="w-3.5 h-3.5" />
+                    {rx.assigned_doctor_id ? 'Change doctor' : 'Choose doctor'}
+                  </button>
+                )}
                 <button
                   onClick={() => setLatestProcessed(rx)}
                   className="px-3 py-1.5 text-xs font-semibold text-slate-700 bg-white border border-slate-200 rounded-lg hover:bg-slate-50 flex items-center gap-1.5"

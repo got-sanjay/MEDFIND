@@ -31,6 +31,12 @@ class Prescription(Base):
         ForeignKey("USERS.USER_ID", ondelete="CASCADE"),
         nullable=False,
     )
+    assigned_doctor_id: Mapped[int | None] = mapped_column(
+        "ASSIGNED_DOCTOR_ID",
+        Integer,
+        ForeignKey("DOCTORS.DOCTOR_ID", ondelete="SET NULL"),
+        nullable=True,
+    )
     image_url: Mapped[str] = mapped_column("IMAGE_URL", String(500), nullable=False)
     cv_extracted_text: Mapped[str | None] = mapped_column("CV_EXTRACTED_TEXT", Text, nullable=True)
     cv_confidence_score: Mapped[Decimal | None] = mapped_column("CV_CONFIDENCE_SCORE", Numeric(5, 2), nullable=True)
@@ -53,6 +59,10 @@ class Prescription(Base):
 
     # Relationships
     patient: Mapped["User"] = relationship("User", back_populates="prescriptions")
+    assigned_doctor_profile: Mapped["Doctor | None"] = relationship(
+        "Doctor",
+        foreign_keys=[assigned_doctor_id],
+    )
     verification_logs: Mapped[list["VerificationLog"]] = relationship(
         "VerificationLog",
         back_populates="prescription",
@@ -62,6 +72,12 @@ class Prescription(Base):
         "Order",
         back_populates="prescription",
     )
+
+    @property
+    def assigned_doctor_name(self) -> str | None:
+        if self.assigned_doctor_profile is None or self.assigned_doctor_profile.user is None:
+            return None
+        return self.assigned_doctor_profile.user.name
 
 
 class VerificationLog(Base):

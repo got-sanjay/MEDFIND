@@ -38,11 +38,13 @@ export const DoctorReviewQueue: React.FC<DoctorReviewQueueProps> = ({ view }) =>
     setLoading(true);
     setErrorMessage(null);
     try {
-      const data = await api.getPrescriptions();
+      const data = await api.getPrescriptions({ reviewedByMe: view === 'HISTORY' });
       setPrescriptions(data);
-      if (!selectedRx && data.length > 0) {
-        setSelectedRx(data[0]);
-      }
+      setSelectedRx((current) =>
+        data.find((prescription) => prescription.prescription_id === current?.prescription_id)
+        ?? data[0]
+        ?? null,
+      );
     } catch (e) {
       setErrorMessage(e instanceof Error ? e.message : 'Could not load prescriptions.');
     } finally {
@@ -52,7 +54,7 @@ export const DoctorReviewQueue: React.FC<DoctorReviewQueueProps> = ({ view }) =>
 
   useEffect(() => {
     loadPrescriptions();
-  }, []);
+  }, [view]);
 
   const handleApprove = async (rxId: number) => {
     try {

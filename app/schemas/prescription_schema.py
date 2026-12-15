@@ -10,6 +10,19 @@ from app.services.prescription_parser import (
 )
 
 
+class AvailableDoctorResponse(BaseModel):
+    doctor_id: int
+    name: str
+    specialization: str
+    hospital_name: str
+    hospital_city: str | None = None
+    hospital_state: str | None = None
+
+
+class PrescriptionDoctorAssignmentRequest(BaseModel):
+    doctor_id: int = Field(..., gt=0, description="Available doctor selected to review the prescription")
+
+
 class VerificationLogResponse(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
@@ -41,6 +54,8 @@ class PrescriptionResponse(BaseModel):
     detected_doctor_reg: str | None = Field(default=None, description="Doctor registration number detected")
     detected_hospital_name: str | None = Field(default=None, description="Hospital name detected")
     uploaded_at: datetime = Field(..., description="Prescription upload timestamp")
+    assigned_doctor_id: int | None = Field(default=None, description="Doctor selected to review this prescription")
+    assigned_doctor_name: str | None = Field(default=None, description="Name of the selected reviewing doctor")
     verification_logs: list[VerificationLogResponse] = Field(
         default_factory=list,
         description="Doctor verification audit history",

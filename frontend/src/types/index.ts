@@ -77,6 +77,8 @@ export interface Prescription {
   cv_verification_status: 'PENDING' | 'PASSED' | 'FLAGGED_SUSPICIOUS' | 'UNREADABLE';
   detected_doctor_reg?: string | null;
   detected_hospital_name?: string | null;
+  assigned_doctor_id?: number | null;
+  assigned_doctor_name?: string | null;
   uploaded_at: string;
   parsed_medications: {
     medicine_name: string;
@@ -91,6 +93,15 @@ export interface Prescription {
     remarks: string | null;
     verified_at: string | null;
   }[];
+}
+
+export interface AvailableDoctor {
+  doctor_id: number;
+  name: string;
+  specialization: string;
+  hospital_name: string;
+  hospital_city: string | null;
+  hospital_state: string | null;
 }
 
 export interface StockAlert {

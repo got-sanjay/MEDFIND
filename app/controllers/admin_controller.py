@@ -556,8 +556,8 @@ def _admin_prescription(db: Session, prescription: Prescription) -> AdminPrescri
         .order_by(VerificationLog.verified_at.desc().nullslast())
         .limit(1)
     ).scalar_one_or_none()
-    doctor_name = None
-    if latest and latest.doctor_id:
+    doctor_name = prescription.assigned_doctor_name
+    if doctor_name is None and latest and latest.doctor_id:
         doctor_name = db.execute(
             select(User.name).join(Doctor, Doctor.user_id == User.user_id)
             .where(Doctor.doctor_id == latest.doctor_id)
