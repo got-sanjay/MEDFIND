@@ -1,5 +1,13 @@
 from app.models.extensions import DrugInteraction, PrescriptionToken, RegistrationOTP
-from app.models.medicine import Medicine, Pharmacy, PharmacyInventory
+from app.models.medicine import (
+    Ingredient,
+    Medicine,
+    MedicineCategory,
+    MedicineCategoryLink,
+    MedicineIngredient,
+    Pharmacy,
+    PharmacyInventory,
+)
 from app.models.order import Order, OrderItem, Prescription, VerificationLog
 from app.models.patient_address import PatientAddress
 from app.models.regional_admin import RegionalAdminScope
@@ -11,6 +19,10 @@ __all__ = [
     "Doctor",
     "Pharmacy",
     "Medicine",
+    "Ingredient",
+    "MedicineIngredient",
+    "MedicineCategory",
+    "MedicineCategoryLink",
     "PharmacyInventory",
     "Prescription",
     "VerificationLog",

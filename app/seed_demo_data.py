@@ -9,6 +9,7 @@ from sqlalchemy import select
 from app.core.security import get_password_hash
 from app.database import Base, SessionLocal, engine
 from app.models import Medicine, Pharmacy, PharmacyInventory, User
+from app.services.medicine_catalog import create_medicine
 
 DEMO_PHARMACIES = (
     {
@@ -189,14 +190,14 @@ def seed_demo_data() -> None:
                     select(Medicine).where(Medicine.brand_name == item["brand_name"])
                 )
                 if medicine is None:
-                    medicine = Medicine(
+                    medicine = create_medicine(
+                        db,
                         brand_name=item["brand_name"],
                         generic_name=item["generic_name"],
                         category=item["category"],
                         is_scheduled_drug=item["is_scheduled_drug"],
                         formulation_strength=item["formulation_strength"],
                     )
-                    db.add(medicine)
                     db.flush()
 
                 batch_number = item["batch_number"]

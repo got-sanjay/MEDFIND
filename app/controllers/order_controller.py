@@ -18,6 +18,7 @@ from app.schemas.order_schema import (
     OrderPaginationResponse,
     OrderResponse,
 )
+from app.services.medicine_catalog import generic_name_matches, medicine_catalog_load_options
 from app.services.order_inventory import apply_reserved_inventory_deltas
 from app.services.safety_service import check_drug_interactions
 
@@ -377,6 +378,7 @@ def get_order_available_medicines(
     )
     stmt = (
         select(PharmacyInventory, Medicine)
+        .options(*medicine_catalog_load_options())
         .join(Medicine, Medicine.medicine_id == PharmacyInventory.medicine_id)
         .where(
             PharmacyInventory.pharmacy_id == order_obj.pharmacy_id,
@@ -390,7 +392,7 @@ def get_order_available_medicines(
         stmt = stmt.where(
             or_(
                 Medicine.brand_name.ilike(search_pattern),
-                Medicine.generic_name.ilike(search_pattern),
+                generic_name_matches(search_pattern),
             )
         )
 

@@ -1,12 +1,16 @@
 from decimal import Decimal
 from fastapi import APIRouter, Depends, HTTPException, Query, status
-from sqlalchemy import or_, select
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.database import get_db
 from app.models.medicine import Medicine, Pharmacy, PharmacyInventory
 from app.schemas.advanced_schema import GenericSubstituteItem, SubstituteSearchResponse
 from app.services.geo_service import calculate_haversine_distance
+from app.services.medicine_catalog import (
+    matching_component_medicine_ids,
+    medicine_catalog_load_options,
+)
 
 router = APIRouter(prefix="/medicines", tags=["Medicines"])
 
@@ -66,14 +70,18 @@ def get_generic_substitutes(
     if ref_price == Decimal("0.00") and target_stocks:
         ref_price = Decimal(str(target_stocks[0][0].unit_price))
 
-    # 3. Find substitutes sharing identical generic_name and salt_composition
-    conditions = [Medicine.generic_name.ilike(target_med.generic_name.strip())]
+    # 3. Find products with the same normalized active-ingredient set.
+    matching_ids = matching_component_medicine_ids(db, target_med, "ACTIVE")
     if target_med.salt_composition:
-        conditions.append(Medicine.salt_composition.ilike(target_med.salt_composition.strip()))
+        matching_ids &= matching_component_medicine_ids(db, target_med, "SALT")
 
-    substitute_meds_stmt = select(Medicine).where(
-        Medicine.medicine_id != target_med.medicine_id,
-        or_(*conditions),
+    substitute_meds_stmt = (
+        select(Medicine)
+        .options(*medicine_catalog_load_options())
+        .where(
+            Medicine.medicine_id != target_med.medicine_id,
+            Medicine.medicine_id.in_(matching_ids),
+        )
     )
     substitute_meds = db.execute(substitute_meds_stmt).scalars().all()
     sub_med_ids = [m.medicine_id for m in substitute_meds]

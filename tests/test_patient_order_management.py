@@ -14,6 +14,7 @@ from app.main import app as api
 from app.models.medicine import Medicine, Pharmacy, PharmacyInventory
 from app.models.order import Order, OrderItem
 from app.models.user import User
+from app.services.medicine_catalog import create_medicine
 
 
 class PatientOrderManagementTests(unittest.TestCase):
@@ -82,7 +83,8 @@ class PatientOrderManagementTests(unittest.TestCase):
                 is_active=1,
             ))
             db.add_all([
-                Medicine(
+                create_medicine(
+                    db,
                     medicine_id=10,
                     brand_name="Medicine A",
                     generic_name="Generic A",
@@ -90,7 +92,8 @@ class PatientOrderManagementTests(unittest.TestCase):
                     is_scheduled_drug=0,
                     formulation_strength="10 mg",
                 ),
-                Medicine(
+                create_medicine(
+                    db,
                     medicine_id=11,
                     brand_name="Medicine B",
                     generic_name="Generic B",
@@ -98,7 +101,8 @@ class PatientOrderManagementTests(unittest.TestCase):
                     is_scheduled_drug=0,
                     formulation_strength="20 mg",
                 ),
-                Medicine(
+                create_medicine(
+                    db,
                     medicine_id=12,
                     brand_name="Medicine C",
                     generic_name="Generic C",

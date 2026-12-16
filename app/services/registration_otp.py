@@ -1,6 +1,7 @@
 import base64
 import hashlib
 import hmac
+import logging
 import secrets
 import smtplib
 import ssl
@@ -12,6 +13,8 @@ from urllib.request import Request, urlopen
 from fastapi import HTTPException, status
 
 from app.core.config import settings
+
+logger = logging.getLogger(__name__)
 
 
 def create_otp_code() -> str:
@@ -38,6 +41,11 @@ def _send_email_otp(destination: str, code: str) -> None:
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
             detail="Email OTP is not configured. Set SMTP_HOST and SMTP_FROM_EMAIL.",
         )
+    if bool(settings.SMTP_USERNAME) != bool(settings.SMTP_PASSWORD):
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="SMTP authentication is incomplete. Set both SMTP_USERNAME and SMTP_PASSWORD.",
+        )
 
     message = EmailMessage()
     message["Subject"] = "Your MedBlitz registration code"
@@ -57,6 +65,13 @@ def _send_email_otp(destination: str, code: str) -> None:
                 smtp.login(settings.SMTP_USERNAME, settings.SMTP_PASSWORD.get_secret_value())
             smtp.send_message(message)
     except (OSError, smtplib.SMTPException) as exc:
+        logger.exception(
+            "Registration email delivery failed using SMTP %s:%s (SSL=%s, STARTTLS=%s).",
+            settings.SMTP_HOST,
+            settings.SMTP_PORT,
+            settings.SMTP_USE_SSL,
+            settings.SMTP_USE_STARTTLS,
+        )
         raise HTTPException(
             status_code=status.HTTP_502_BAD_GATEWAY,
             detail="Unable to send the email verification code. Check SMTP settings and try again.",

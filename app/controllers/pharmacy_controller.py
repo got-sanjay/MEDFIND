@@ -24,6 +24,12 @@ from app.services.inventory_import import (
     parse_inventory_file,
 )
 from app.services.order_inventory import apply_reserved_inventory_deltas
+from app.services.medicine_catalog import (
+    create_medicine,
+    generic_name_matches,
+    medicine_catalog_load_options,
+    normalize_medicine_name,
+)
 
 router = APIRouter(prefix="/pharmacies", tags=["Pharmacies"])
 
@@ -94,10 +100,12 @@ def search_inventory_medicines(
         search_pattern = f"%{query.strip()}%"
         stmt = stmt.where(
             Medicine.brand_name.ilike(search_pattern)
-            | Medicine.generic_name.ilike(search_pattern)
+            | generic_name_matches(search_pattern)
         )
     medicines = db.execute(
-        stmt.order_by(Medicine.brand_name, Medicine.medicine_id).limit(limit)
+        stmt.options(*medicine_catalog_load_options())
+        .order_by(Medicine.brand_name, Medicine.medicine_id)
+        .limit(limit)
     ).scalars()
     return [
         PharmacyMedicineCatalogItem(
@@ -316,11 +324,13 @@ def import_inventory(
             detail=str(exc),
         ) from exc
 
-    medicines = db.scalars(select(Medicine)).all()
+    medicines = db.scalars(
+        select(Medicine).options(*medicine_catalog_load_options())
+    ).all()
     catalog: dict[str, list[Medicine]] = {}
     for medicine in medicines:
         for name in (medicine.brand_name, medicine.generic_name):
-            catalog.setdefault(name.strip().casefold(), []).append(medicine)
+            catalog.setdefault(normalize_medicine_name(name), []).append(medicine)
 
     prepared: list[tuple[InventoryImportRow, Medicine | None, tuple[str, ...]]] = []
     proposed_medicines: dict[tuple[str, ...], dict[str, object]] = {}
@@ -330,17 +340,22 @@ def import_inventory(
         medicine = None
         is_ambiguous = False
         search_names = [row.medicine_name]
-        if row.generic_name and row.generic_name.casefold() != row.medicine_name.casefold():
+        if row.generic_name and (
+            normalize_medicine_name(row.generic_name)
+            != normalize_medicine_name(row.medicine_name)
+        ):
             search_names.append(row.generic_name)
         for search_name in search_names:
             matches = list({
                 candidate.medicine_id: candidate
-                for candidate in catalog.get(search_name.strip().casefold(), [])
+                for candidate in catalog.get(normalize_medicine_name(search_name), [])
             }.values())
             if row.strength:
                 matches = [
                     candidate for candidate in matches
-                    if (candidate.formulation_strength or "").strip().casefold() == row.strength.strip().casefold()
+                    if candidate.formulation_strength
+                    and normalize_medicine_name(candidate.formulation_strength)
+                    == normalize_medicine_name(row.strength)
                 ]
             if len(matches) == 1:
                 medicine = matches[0]
@@ -359,7 +374,8 @@ def import_inventory(
             if not row.generic_name or not row.category or row.is_scheduled_drug is None:
                 row_errors.append(
                     f"Row {row.row_number}: {row.medicine_name} is not in the catalog and "
-                    "needs generic_name, therapeutic_class, and rx_required before it can be added."
+                    "needs generic_name, therapeutic_class, and rx_required values in the upload "
+                    "before it can be reviewed and added."
                 )
                 continue
             identity = (
@@ -459,7 +475,8 @@ def import_inventory(
     created_medicines: dict[tuple[str, ...], Medicine] = {}
     if confirm_new_medicines:
         for identity, proposal in proposed_medicines.items():
-            medicine = Medicine(
+            medicine = create_medicine(
+                db,
                 brand_name=str(proposal["brand_name"]),
                 generic_name=str(proposal["generic_name"]),
                 category=str(proposal["category"]),
@@ -470,7 +487,6 @@ def import_inventory(
                     else None
                 ),
             )
-            db.add(medicine)
             created_medicines[identity] = medicine
         if created_medicines:
             db.flush()

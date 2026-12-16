@@ -15,6 +15,7 @@ from app.database import Base, get_db
 from app.main import app as api
 from app.models.medicine import Medicine, Pharmacy, PharmacyInventory
 from app.models.user import User
+from app.services.medicine_catalog import create_medicine
 
 
 class PharmacyInventoryTests(unittest.TestCase):
@@ -67,7 +68,8 @@ class PharmacyInventoryTests(unittest.TestCase):
             )
             db.add_all(
                 [
-                    Medicine(
+                    create_medicine(
+                        db,
                         medicine_id=20,
                         brand_name="Medicine A",
                         generic_name="Generic A",
@@ -75,7 +77,8 @@ class PharmacyInventoryTests(unittest.TestCase):
                         is_scheduled_drug=0,
                         formulation_strength="10 mg",
                     ),
-                    Medicine(
+                    create_medicine(
+                        db,
                         medicine_id=21,
                         brand_name="Medicine B",
                         generic_name="Generic B",
@@ -226,6 +229,59 @@ class PharmacyInventoryTests(unittest.TestCase):
             records = db.scalars(select(PharmacyInventory)).all()
             self.assertEqual(len(records), 1)
             self.assertEqual(records[0].batch_number, "EXCEL-BATCH")
+
+    def test_import_matches_seeded_demo_brand_names_without_demo_prefix(self) -> None:
+        with self.session() as db:
+            db.add_all(
+                [
+                    create_medicine(
+                        db,
+                        medicine_id=22,
+                        brand_name="DEMO Dolo 650",
+                        generic_name="Paracetamol",
+                        category="Analgesic",
+                        is_scheduled_drug=0,
+                        formulation_strength="650 mg",
+                    ),
+                    create_medicine(
+                        db,
+                        medicine_id=23,
+                        brand_name="DEMO Azithral 500",
+                        generic_name="Azithromycin",
+                        category="Antibiotic",
+                        is_scheduled_drug=1,
+                        formulation_strength="500 mg",
+                    ),
+                ]
+            )
+            db.commit()
+
+        upload = {
+            "file": (
+                "stock.csv",
+                "brand_name,strength,batch_number,stock_qty,unit_mrp_inr\n"
+                "Dolo 650,650mg,DOLO-BATCH,8,30.90\n"
+                "Azithral 500,500 mg,AZI-BATCH,6,131.80\n",
+                "text/csv",
+            ),
+        }
+        response = self.client.post(
+            "/api/v1/pharmacies/inventory/import",
+            headers=self._headers(),
+            files=upload,
+        )
+
+        self.assertEqual(response.status_code, 200, response.text)
+        self.assertEqual(response.json()["created_count"], 2)
+        self.assertFalse(response.json()["requires_confirmation"])
+        with self.session() as db:
+            inventory = db.scalars(
+                select(PharmacyInventory).order_by(PharmacyInventory.inventory_id)
+            ).all()
+            self.assertEqual(
+                [(item.medicine_id, item.batch_number) for item in inventory],
+                [(22, "DOLO-BATCH"), (23, "AZI-BATCH")],
+            )
 
     def test_dataset_headers_preview_new_medicine_and_require_owner_confirmation(self) -> None:
         dataset_row = (

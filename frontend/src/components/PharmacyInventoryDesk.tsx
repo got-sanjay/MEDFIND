@@ -520,7 +520,7 @@ export const PharmacyInventoryDesk: React.FC<PharmacyInventoryDeskProps> = ({ vi
 
       {(editItem || isAddingInventory) && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/30 p-4">
-          <form onSubmit={saveInventory} className="w-full max-w-md space-y-4 rounded-2xl bg-white p-6 shadow-xl">
+          <form onSubmit={saveInventory} className="w-full max-w-md add-inventory-modal space-y-4 rounded-2xl bg-white p-6 shadow-xl overflow-y-auto [&::-webkit-scrollbar]:hidden [-ms-overflow-style:none] [scrollbar-width:none]">
             <div>
               <h2 className="text-lg font-semibold text-slate-900">{isAddingInventory ? 'Add inventory' : 'Edit inventory'}</h2>
               <p className="mt-1 text-sm text-slate-600">

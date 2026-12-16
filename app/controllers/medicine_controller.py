@@ -12,6 +12,7 @@ from app.schemas.medicine_schema import (
     PharmacyInventoryResponse,
 )
 from app.services.geo_service import calculate_haversine_distance
+from app.services.medicine_catalog import generic_name_matches, medicine_catalog_load_options
 
 router = APIRouter(prefix="/medicines", tags=["Medicines"])
 
@@ -39,10 +40,11 @@ def suggest_medicines(
     search_pattern = f"%{search_term}%"
     statement = (
         select(Medicine)
+        .options(*medicine_catalog_load_options())
         .where(
             or_(
                 Medicine.brand_name.ilike(search_pattern),
-                Medicine.generic_name.ilike(search_pattern),
+                generic_name_matches(search_pattern),
             )
         )
         .order_by(Medicine.brand_name, Medicine.medicine_id)
@@ -92,6 +94,7 @@ def get_medicines_nearby(
             Pharmacy,
             User,
         )
+        .options(*medicine_catalog_load_options())
         .join(PharmacyInventory, Medicine.medicine_id == PharmacyInventory.medicine_id)
         .join(Pharmacy, PharmacyInventory.pharmacy_id == Pharmacy.pharmacy_id)
         .join(User, User.user_id == Pharmacy.user_id)
@@ -108,7 +111,7 @@ def get_medicines_nearby(
         stmt = stmt.where(
             or_(
                 Medicine.brand_name.ilike(search_pattern),
-                Medicine.generic_name.ilike(search_pattern),
+                generic_name_matches(search_pattern),
             )
         )
 
