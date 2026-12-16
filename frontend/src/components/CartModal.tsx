@@ -83,15 +83,8 @@ const sameAddress = (left: AddressLike, right: AddressLike) => {
   const rightParts = normalize(right);
   return leftParts.every((part, index) => part === rightParts[index]);
 };
-const hasCompletePatientProfile = (profile: PatientProfile) =>
-  Boolean(
-    profile.name.trim() &&
-      profile.phone_number.trim() &&
-      profile.address_line1?.trim() &&
-      profile.city?.trim() &&
-      profile.state?.trim() &&
-      profile.postal_code?.trim(),
-  );
+const hasCompletePatientContact = (profile: PatientProfile) =>
+  Boolean(profile.name.trim() && profile.phone_number.trim());
 
 export const CartModal: React.FC<CartModalProps> = ({ isOpen, onClose }) => {
   const {
@@ -160,17 +153,31 @@ export const CartModal: React.FC<CartModalProps> = ({ isOpen, onClose }) => {
       })),
   ];
   const selectedDeliveryAddress = addressOptions.find((address) => address.id === selectedAddressId);
-  const deliveryAddressComplete = Boolean(selectedDeliveryAddress);
-  const canPlaceOrder =
-    profileLoaded &&
-    !loading &&
-    !profileSaving &&
-    !profileEditing &&
-    hasCompletePatientProfile(profile) &&
-    cart.length > 0 &&
-    !mixedPharmacies &&
-    (!hasScheduledDrug || (selectedPrescriptionId !== null && prescriptionAcknowledged)) &&
-    (fulfillmentType !== 'DELIVERY' || deliveryAddressComplete);
+  const deliveryAddressComplete = addingNewAddress
+    ? hasCompleteAddress(addressDraft)
+    : Boolean(selectedDeliveryAddress);
+  const checkoutBlockReason = !profileLoaded
+    ? 'Loading patient details…'
+    : loading
+      ? 'Placing your order…'
+      : profileSaving
+        ? 'Saving patient details…'
+        : profileEditing || !hasCompletePatientContact(profile)
+          ? 'Save your name and contact phone number to continue.'
+          : cart.length === 0
+            ? 'Add a medicine to your cart before placing an order.'
+            : mixedPharmacies
+              ? 'Please checkout one pharmacy at a time.'
+              : hasScheduledDrug && (selectedPrescriptionId === null || !prescriptionAcknowledged)
+                ? 'Select an approved prescription and confirm it before placing this order.'
+                : fulfillmentType === 'DELIVERY' && addressesLoading
+                  ? 'Loading delivery addresses…'
+                  : fulfillmentType === 'DELIVERY' && !deliveryAddressComplete
+                    ? addingNewAddress
+                      ? 'Enter the street address, city, state, and PIN code to continue.'
+                      : 'Select a saved delivery address to continue.'
+                    : null;
+  const canPlaceOrder = checkoutBlockReason === null;
 
   useEffect(() => {
     if (!isOpen) return;
@@ -196,7 +203,7 @@ export const CartModal: React.FC<CartModalProps> = ({ isOpen, onClose }) => {
         if (!active) return;
         setProfile(result);
         setSavedProfile(result);
-        setProfileEditing(!hasCompletePatientProfile(result));
+        setProfileEditing(!hasCompletePatientContact(result));
         setProfileLoaded(true);
       })
       .catch((error: unknown) => {
@@ -298,11 +305,6 @@ export const CartModal: React.FC<CartModalProps> = ({ isOpen, onClose }) => {
       setErrorMessage('Enter a valid contact phone number before continuing.');
       return null;
     }
-    if (!deliveryAddressComplete) {
-      setErrorMessage('Add your street address, city, state, and postal code before continuing.');
-      return null;
-    }
-
     setProfileSaving(true);
     setErrorMessage(null);
     try {
@@ -422,8 +424,31 @@ export const CartModal: React.FC<CartModalProps> = ({ isOpen, onClose }) => {
         if (!saved) return;
       }
 
-      if (fulfillmentType === 'DELIVERY' && !selectedDeliveryAddress) {
-        setErrorMessage('Select a saved delivery address or save a new one before placing this order.');
+      let orderDeliveryAddress: DeliveryAddress | undefined = selectedDeliveryAddress;
+      if (fulfillmentType === 'DELIVERY' && addingNewAddress) {
+        if (!hasCompleteAddress(addressDraft)) {
+          setErrorMessage('Enter the street address, city, state, and PIN code before placing this order.');
+          return;
+        }
+        setAddressSaving(true);
+        const savedAddress = await api.createPatientAddress({
+          label: addressDraft.label.trim() || 'Home',
+          address_line1: addressDraft.address_line1.trim(),
+          address_line2: addressDraft.address_line2?.trim() || null,
+          city: addressDraft.city.trim(),
+          state: addressDraft.state.trim(),
+          postal_code: addressDraft.postal_code.trim(),
+        });
+        orderDeliveryAddress = savedAddress;
+        setSavedAddresses((current) => [savedAddress, ...current]);
+        setSelectedAddressId(`saved:${savedAddress.address_id}`);
+        setAddingNewAddress(false);
+        setAddressDraft(emptyAddressDraft);
+        setAddressSaving(false);
+      }
+
+      if (fulfillmentType === 'DELIVERY' && !orderDeliveryAddress) {
+        setErrorMessage('Select or enter a complete delivery address before placing this order.');
         return;
       }
 
@@ -432,11 +457,11 @@ export const CartModal: React.FC<CartModalProps> = ({ isOpen, onClose }) => {
         fulfillment_type: fulfillmentType,
         delivery_address: fulfillmentType === 'DELIVERY'
           ? {
-              address_line1: selectedDeliveryAddress?.address_line1 || '',
-              address_line2: selectedDeliveryAddress?.address_line2 || null,
-              city: selectedDeliveryAddress?.city || '',
-              state: selectedDeliveryAddress?.state || '',
-              postal_code: selectedDeliveryAddress?.postal_code || '',
+              address_line1: orderDeliveryAddress?.address_line1 || '',
+              address_line2: orderDeliveryAddress?.address_line2 || null,
+              city: orderDeliveryAddress?.city || '',
+              state: orderDeliveryAddress?.state || '',
+              postal_code: orderDeliveryAddress?.postal_code || '',
             }
           : null,
         prescription_id: hasScheduledDrug ? selectedPrescriptionId : null,
@@ -449,6 +474,7 @@ export const CartModal: React.FC<CartModalProps> = ({ isOpen, onClose }) => {
     } catch (error) {
       setErrorMessage(error instanceof Error ? error.message : 'Could not place this order.');
     } finally {
+      setAddressSaving(false);
       setLoading(false);
     }
   };
@@ -577,9 +603,8 @@ export const CartModal: React.FC<CartModalProps> = ({ isOpen, onClose }) => {
                               <input value={profile.email} readOnly />
                             </label>
                             <label className="checkout-profile-full">
-                              Full address
+                              Default delivery address (optional)
                               <input
-                                required
                                 value={profile.address_line1 || ''}
                                 onChange={(event) => updateProfileField('address_line1', event.target.value)}
                                 autoComplete="street-address"
@@ -597,18 +622,18 @@ export const CartModal: React.FC<CartModalProps> = ({ isOpen, onClose }) => {
                             </label>
                             <label>
                               City
-                              <input required value={profile.city || ''} onChange={(event) => updateProfileField('city', event.target.value)} autoComplete="address-level2" />
+                              <input value={profile.city || ''} onChange={(event) => updateProfileField('city', event.target.value)} autoComplete="address-level2" />
                             </label>
                             <label>
                               State
-                              <input required value={profile.state || ''} onChange={(event) => updateProfileField('state', event.target.value)} autoComplete="address-level1" />
+                              <input value={profile.state || ''} onChange={(event) => updateProfileField('state', event.target.value)} autoComplete="address-level1" />
                             </label>
                             <label>
                               PIN code
-                              <input required value={profile.postal_code || ''} onChange={(event) => updateProfileField('postal_code', event.target.value)} autoComplete="postal-code" inputMode="numeric" />
+                              <input value={profile.postal_code || ''} onChange={(event) => updateProfileField('postal_code', event.target.value)} autoComplete="postal-code" inputMode="numeric" />
                             </label>
                             <div className="checkout-profile-actions">
-                              {hasCompletePatientProfile(savedProfile) && (
+                              {hasCompletePatientContact(savedProfile) && (
                                 <button
                                   type="button"
                                   onClick={() => {
@@ -974,9 +999,10 @@ export const CartModal: React.FC<CartModalProps> = ({ isOpen, onClose }) => {
                           </>
                         )}
                       </button>
-                      {mixedPharmacies && <small className="checkout-inline-warning">Please checkout one pharmacy at a time.</small>}
-                      {hasScheduledDrug && !approvedPrescriptions.length && (
-                        <small className="checkout-inline-warning">An approved prescription is required.</small>
+                      {checkoutBlockReason && (
+                        <small className="checkout-inline-warning" role="status">
+                          {checkoutBlockReason}
+                        </small>
                       )}
                     </div>
                   </div>
