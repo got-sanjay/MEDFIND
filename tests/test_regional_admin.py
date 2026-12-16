@@ -230,6 +230,38 @@ class RegionalAdminAccessTests(unittest.TestCase):
         )
         self.assertEqual(response.status_code, 404)
 
+    def test_pharmacy_rejection_deactivates_account_and_approval_activates_it(self) -> None:
+        headers = self._headers(2)
+        rejected = self.client.patch(
+            "/api/v1/admin/pharmacies/1/verification",
+            headers=headers,
+            json={"approved": False, "remarks": "License details could not be verified."},
+        )
+
+        self.assertEqual(rejected.status_code, 200, rejected.text)
+        self.assertEqual(rejected.json()["verification_status"], "PENDING")
+        self.assertEqual(rejected.json()["is_active"], 0)
+        with self.session() as db:
+            pharmacy = db.get(Pharmacy, 1)
+            self.assertEqual(pharmacy.is_active, 0)
+            self.assertEqual(pharmacy.user.is_active, 0)
+            self.assertEqual(pharmacy.user.is_verified, 0)
+
+        approved = self.client.patch(
+            "/api/v1/admin/pharmacies/1/verification",
+            headers=headers,
+            json={"approved": True},
+        )
+
+        self.assertEqual(approved.status_code, 200, approved.text)
+        self.assertEqual(approved.json()["verification_status"], "VERIFIED")
+        self.assertEqual(approved.json()["is_active"], 1)
+        with self.session() as db:
+            pharmacy = db.get(Pharmacy, 1)
+            self.assertEqual(pharmacy.is_active, 1)
+            self.assertEqual(pharmacy.user.is_active, 1)
+            self.assertEqual(pharmacy.user.is_verified, 1)
+
     def test_regional_admin_cannot_move_business_out_of_assigned_region(self) -> None:
         headers = self._headers(2)
         pharmacy_response = self.client.patch(

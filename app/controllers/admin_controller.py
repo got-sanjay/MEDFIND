@@ -741,6 +741,8 @@ def verify_pharmacy(
     if not payload.approved and not (payload.remarks or "").strip():
         raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, "Remarks are required when rejecting a pharmacy")
     pharmacy.user.is_verified = 1 if payload.approved else 0
+    pharmacy.is_active = 1 if payload.approved else 0
+    pharmacy.user.is_active = 1 if payload.approved else 0
     db.commit()
     db.refresh(pharmacy)
     return get_pharmacy(pharmacy_id, current_user, db)

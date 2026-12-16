@@ -173,11 +173,28 @@ export const PharmaciesPage: React.FC<{ isGlobalAdmin?: boolean }> = ({ isGlobal
   const [selected, setSelected] = useState<AdminPharmacy | null>(null);
   const [inventory, setInventory] = useState<import('../../types/admin').AdminInventoryItem[]>([]);
   const [error, setError] = useState('');
+  const [verifyingPharmacyId, setVerifyingPharmacyId] = useState<number | null>(null);
   const load = async () => {
     try { const data = await api.getAdminPharmacies({ search, verification, status, page, limit: PAGE_SIZE }); setRows(data.results); setMeta(data.meta); setError(''); }
     catch (e) { setError(e instanceof Error ? e.message : 'Unable to load pharmacies'); }
   };
   useEffect(() => { void load(); }, [search, page, verification, status]);
+  const reviewPharmacy = async (row: AdminPharmacy, approved: boolean) => {
+    const remarks = approved ? undefined : window.prompt('Rejection remarks');
+    if (!approved && !remarks?.trim()) return;
+
+    setVerifyingPharmacyId(row.pharmacy_id);
+    setError('');
+    try {
+      const updated = await api.verifyAdminPharmacy(row.pharmacy_id, approved, remarks?.trim());
+      setRows(current => current.map(item => item.pharmacy_id === updated.pharmacy_id ? updated : item));
+      await load();
+    } catch (e) {
+      setError(e instanceof Error ? e.message : `Unable to ${approved ? 'approve' : 'reject'} pharmacy`);
+    } finally {
+      setVerifyingPharmacyId(null);
+    }
+  };
   const open = async (row: AdminPharmacy) => {
     setSelected(row);
     setInventory([]);
@@ -205,7 +222,7 @@ export const PharmaciesPage: React.FC<{ isGlobalAdmin?: boolean }> = ({ isGlobal
     </div>
     {error && <div className="rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-700">{error}</div>}
     <div className="overflow-x-auto rounded-xl border bg-white"><table className="w-full text-left text-sm"><thead className="bg-slate-50"><tr>{['Pharmacy','Owner','Address','Verification','Status','Actions'].map(h => <th key={h} className="px-4 py-3">{h}</th>)}</tr></thead><tbody>
-      {rows.map(row => <tr key={row.pharmacy_id} className="border-t"><td className="px-4 py-3 font-semibold">{row.pharmacy_name}</td><td className="px-4 py-3">{row.owner_name}<br/><span className="text-slate-500">{row.email}</span></td><td className="max-w-xs px-4 py-3">{row.address}<br/><span className="text-slate-500">{[row.city, row.state].filter(Boolean).join(', ') || 'Location unassigned'}</span></td><td className="px-4 py-3"><StatusBadge value={row.verification_status}/></td><td className="px-4 py-3"><StatusBadge value={row.is_active ? 'ACTIVE' : 'INACTIVE'}/></td><td className="px-4 py-3"><div className="flex gap-1"><button title="View and edit" onClick={() => void open(row)} className="rounded p-2 hover:bg-slate-100"><Pencil size={16}/></button>{row.verification_status === 'PENDING' && <><button title="Approve" onClick={async () => { await api.verifyAdminPharmacy(row.pharmacy_id, true); await load(); }} className="rounded p-2 text-emerald-700 hover:bg-emerald-50"><CheckCircle2 size={16}/></button><button title="Reject" onClick={async () => { const remarks = window.prompt('Rejection remarks'); if (remarks?.trim()) { await api.verifyAdminPharmacy(row.pharmacy_id, false, remarks); await load(); } }} className="rounded p-2 text-red-700 hover:bg-red-50"><XCircle size={16}/></button></>}</div></td></tr>)}
+      {rows.map(row => <tr key={row.pharmacy_id} className="border-t"><td className="px-4 py-3 font-semibold">{row.pharmacy_name}</td><td className="px-4 py-3">{row.owner_name}<br/><span className="text-slate-500">{row.email}</span></td><td className="max-w-xs px-4 py-3">{row.address}<br/><span className="text-slate-500">{[row.city, row.state].filter(Boolean).join(', ') || 'Location unassigned'}</span></td><td className="px-4 py-3"><StatusBadge value={row.verification_status}/></td><td className="px-4 py-3"><StatusBadge value={row.is_active ? 'ACTIVE' : 'INACTIVE'}/></td><td className="px-4 py-3"><div className="flex gap-1"><button title="View and edit" onClick={() => void open(row)} className="rounded p-2 hover:bg-slate-100"><Pencil size={16}/></button>{row.verification_status === 'PENDING' && <><button title="Approve" disabled={verifyingPharmacyId === row.pharmacy_id} onClick={() => void reviewPharmacy(row, true)} className="rounded p-2 text-emerald-700 hover:bg-emerald-50 disabled:opacity-50"><CheckCircle2 size={16}/></button><button title="Reject" disabled={verifyingPharmacyId === row.pharmacy_id} onClick={() => void reviewPharmacy(row, false)} className="rounded p-2 text-red-700 hover:bg-red-50 disabled:opacity-50"><XCircle size={16}/></button></>}</div></td></tr>)}
       {rows.length === 0 && <tr><td colSpan={6} className="p-8 text-center text-slate-500">No pharmacies found.</td></tr>}
     </tbody></table><Pager meta={meta} onPage={setPage}/></div>
     {selected && <Modal title={selected.pharmacy_name} onClose={() => setSelected(null)}><form onSubmit={save} className="grid gap-3 sm:grid-cols-2">
