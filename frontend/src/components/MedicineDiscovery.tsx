@@ -3,6 +3,7 @@ import { api } from '../services/api';
 import { MedicineResult } from '../types';
 import { useAuth } from '../context/AuthContext';
 import { COIMBATORE_COORDINATES } from '../services/mockData';
+import { insecureGeolocationMessage } from '../services/geolocation';
 import { PharmacyMap } from './PharmacyMap';
 import {
   ArrowLeft,
@@ -46,6 +47,7 @@ export const MedicineDiscovery: React.FC<MedicineDiscoveryProps> = ({
   const [loading, setLoading] = useState(false);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [detectingGps, setDetectingGps] = useState(false);
+  const [locationMessage, setLocationMessage] = useState<string | null>(null);
   const [medicines, setMedicines] = useState<MedicineResult[]>([]);
   const [selectedPharmacyId, setSelectedPharmacyId] = useState<number | null>(null);
   const searchController = useRef<AbortController | null>(null);
@@ -96,23 +98,37 @@ export const MedicineDiscovery: React.FC<MedicineDiscoveryProps> = ({
   }, [focusSearchRequest]);
 
   const detectLocation = (automatic = false) => {
+    if (!window.isSecureContext) {
+      setLocationMessage(insecureGeolocationMessage);
+      setLocationName('Coimbatore default (location unavailable)');
+      return;
+    }
+
     if (!navigator.geolocation) {
       setLocationName('Coimbatore default (location unavailable)');
+      setLocationMessage('Geolocation is not supported by this browser.');
       if (!automatic) alert('Geolocation is not supported by your browser. Using Coimbatore defaults.');
       return;
     }
     setDetectingGps(true);
+    setLocationMessage(null);
     navigator.geolocation.getCurrentPosition(
       (pos) => {
         setLatitude(pos.coords.latitude);
         setLongitude(pos.coords.longitude);
         setLocationName(`Current GPS Fix (${pos.coords.latitude.toFixed(4)}, ${pos.coords.longitude.toFixed(4)})`);
+        setLocationMessage(null);
         setPage(1);
         setDetectingGps(false);
       },
       (error) => {
         setLatitude(COIMBATORE_COORDINATES.latitude);
         setLongitude(COIMBATORE_COORDINATES.longitude);
+        setLocationMessage(!window.isSecureContext
+          ? insecureGeolocationMessage
+          : error.code === error.PERMISSION_DENIED
+            ? 'Location permission was denied. Allow access in your browser settings.'
+            : 'Could not get your location. Please try again.');
         setLocationName(error.code === error.PERMISSION_DENIED
           ? 'Coimbatore default (location permission denied)'
           : 'Coimbatore default (location unavailable)');
@@ -418,6 +434,9 @@ export const MedicineDiscovery: React.FC<MedicineDiscoveryProps> = ({
           <MapPin size={13} />
           {detectingGps ? 'Detecting your location…' : `Searching near ${locationName}`}
         </p>
+        {locationMessage && (
+          <p className="mt-1 text-xs text-amber-700" role="status">{locationMessage}</p>
+        )}
       </section>
 
       <div className="discovery-results-meta">

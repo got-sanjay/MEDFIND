@@ -16,6 +16,7 @@ import {
   XCircle,
 } from 'lucide-react';
 import { PasswordVisibilityToggle } from './ui/PasswordVisibilityToggle';
+import { insecureGeolocationMessage } from '../services/geolocation';
 
 interface AuthModalProps {
   isOpen: boolean;
@@ -157,6 +158,11 @@ export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onClose, notice })
 
   const detectPharmacyLocation = () => {
     setLocationMessage(null);
+    if (!window.isSecureContext) {
+      setLocationMessage(insecureGeolocationMessage);
+      return;
+    }
+
     if (!navigator.geolocation) {
       setLocationMessage('Location is not supported by this browser. Enter coordinates manually.');
       return;
@@ -171,11 +177,11 @@ export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onClose, notice })
         setIsLocating(false);
       },
       (error) => {
-        setLocationMessage(
-          error.code === error.PERMISSION_DENIED
+        setLocationMessage(!window.isSecureContext
+          ? insecureGeolocationMessage
+          : error.code === error.PERMISSION_DENIED
             ? 'Location permission was denied. Allow access or enter coordinates manually.'
-            : 'Could not get your location. Try again or enter coordinates manually.'
-        );
+            : 'Could not get your location. Try again or enter coordinates manually.');
         setIsLocating(false);
       },
       { enableHighAccuracy: true, maximumAge: 60_000, timeout: 10_000 }
