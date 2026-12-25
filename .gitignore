@@ -2,7 +2,7 @@
 *.exe
 __pycache__
 .env
-*.md
+instractions.md
 passwordChange.py
 inserValues.py
 uploads/prescriptions/
