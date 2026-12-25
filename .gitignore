@@ -7,3 +7,7 @@ passwordChange.py
 inserValues.py
 uploads/prescriptions/
 medbliz.db.pre_4nf*.bak
+
+.pytest_cache/
+.vscode/
+migrations/
